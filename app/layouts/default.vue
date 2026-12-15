@@ -22,7 +22,7 @@ const primaryNavigation = computed(() => session.navigation)
 
     <div class="pa-4">
       <VList density="comfortable" nav>
-        <VListItem v-for="item in primaryNavigation" :key="item.title" :prepend-icon="item.icon" :title="item.title" :to="item.to" active-color="primary" rounded="lg" />
+        <VListItem v-for="item in primaryNavigation" :key="item.title" :prepend-icon="item.icon" :title="item.title" :to="item.to" color="primary" rounded="lg" />
       </VList>
     </div>
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import type { User, UpdateUserInput } from '~/composables/useUsersApi'
+import type { User, UpdateUserInput } from '~/stores/users'
 
 type UserStatus = 'Active' | 'Invited' | 'Suspended'
 
