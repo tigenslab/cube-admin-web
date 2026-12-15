@@ -6,6 +6,7 @@ definePageMeta({ layout: 'auth' })
 const session = useSessionStore()
 const { error, lastAction } = storeToRefs(session)
 const password = ref('')
+const showPassword = ref(false)
 
 async function login() {
   try {
@@ -33,11 +34,37 @@ async function login() {
 
     <VForm class="mt-8" @submit.prevent="login">
       <SessionsFormField id="username" v-model="session.username" autocomplete="username" density="comfortable" label="Username" placeholder="Enter your username" prepend-icon="mdi-account-outline" />
-      <SessionsFormField id="password" v-model="password" container-class="mt-2" density="comfortable" label="Password" placeholder="Enter your password" prepend-icon="mdi-lock-outline" type="password">
-        <template #label-action>
+      <div class="mt-2">
+        <div class="d-flex align-center justify-space-between">
+          <label class="text-body-2 font-weight-medium" for="password">Password</label>
           <NuxtLink class="text-primary text-body-2 font-weight-medium" to="/sessions/forgot-password">Forgot password?</NuxtLink>
-        </template>
-      </SessionsFormField>
+        </div>
+        <VTextField
+          id="password"
+          v-model="password"
+          autocomplete="current-password"
+          class="mt-2"
+          density="comfortable"
+          placeholder="Enter your password"
+          prepend-inner-icon="mdi-lock-outline"
+          required
+          rounded="lg"
+          :type="showPassword ? 'text' : 'password'"
+          variant="outlined"
+        >
+          <template #append-inner>
+            <VBtn
+              :aria-label="showPassword ? 'Hide password' : 'Show password'"
+              aria-controls="password"
+              :icon="showPassword ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
+              density="compact"
+              type="button"
+              variant="text"
+              @click.stop="showPassword = !showPassword"
+            />
+          </template>
+        </VTextField>
+      </div>
 
       <VBtn :loading="session.loading" block class="mt-4" color="primary" size="large" type="submit">Sign in</VBtn>
     </VForm>
