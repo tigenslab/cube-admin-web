@@ -1,7 +1,13 @@
 <script setup lang="ts">
-import CourseDashboard from '~/components/course/CourseDashboard.vue'
+definePageMeta({
+  redirect: to => ({
+    path: `/courses/${encodeURIComponent(String(to.params.id))}/current/dashboard`,
+    query: to.query,
+    hash: to.hash,
+  }),
+})
 </script>
 
 <template>
-  <CourseDashboard />
+  <div />
 </template>

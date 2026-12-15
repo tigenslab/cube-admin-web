@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Course } from '~/stores/courses'
+import type { Course, CourseOutlineSnapshot } from '~/stores/courses'
 import type { CourseResourceItem } from '~/types/course-resources'
 import type { CatalogueCourseContent, CatalogueOutlineRow, CatalogueUnitSnapshot } from '~/stores/catalogue'
 import CatalogueOutline from '~/components/CatalogueOutline.vue'
@@ -8,6 +8,7 @@ const props = defineProps<{
   embedded?: boolean
   courseId?: string
   initialCourse?: Course
+  initialSnapshot?: CourseOutlineSnapshot | null
   enrolmentId?: string
   selectedVersion?: number | 'current' | null
 }>()
@@ -103,6 +104,11 @@ async function load() {
       ? props.initialCourse
       : await courses.show(courseId.value, typeof props.selectedVersion !== 'number')
     course.value = courseData
+    if (props.initialCourse === courseData && props.initialSnapshot && props.initialSnapshot.version === props.selectedVersion) {
+      setSnapshot(props.initialSnapshot)
+      selectedVersion.value = props.initialSnapshot.version
+      return
+    }
     if (courseData.catalogue_course_id) {
       const catalogueSnapshot = await catalogueApi.course(
         courseData.catalogue_course_id,

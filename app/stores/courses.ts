@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import type { ApiFormSchema } from '~/types/api-form'
 import type { CourseResourceItem, VersionMetadata } from '~/types/course-resources'
-import type { CatalogueBlockTitle } from '~/stores/catalogue'
+import type { CatalogueBlockTitle, CatalogueCourseContent } from '~/stores/catalogue'
 import { useApiActions } from '~/composables/useApiActions'
 
 export interface Course {
@@ -24,6 +24,15 @@ export interface Course {
 
 export interface CoursePublishJob { job: { notification_id: string; status: string } }
 
+export type CourseOutlineSnapshot = Pick<CatalogueCourseContent, 'version' | 'course_units' | 'units'> & { course: Partial<Course> }
+
+interface CourseDashboardData {
+  course: Course
+  selection: number | 'current' | null
+  snapshot: CourseOutlineSnapshot | null
+  catalogue_versions: number[]
+}
+
 export const useCoursesStore = defineStore('courses', () => {
   const courses = ref<Course[]>([])
   const { api, loading, actionLoading, error, request } = useApiActions('The course request could not be completed.')
@@ -41,6 +50,12 @@ export const useCoursesStore = defineStore('courses', () => {
     return request(() => api<Course>(`/courses/${encodeURIComponent(id)}`, {
       query: includeOutline ? { include: 'outline' } : undefined,
     }), 'Unable to load the course.')
+  }
+
+  async function dashboard(id: string, version?: string) {
+    return request(() => api<CourseDashboardData>(`/courses/${encodeURIComponent(id)}`, {
+      query: { include: 'dashboard', version },
+    }), 'Unable to load the course dashboard.')
   }
 
   async function version(id: string, version: number) {
@@ -89,7 +104,7 @@ export const useCoursesStore = defineStore('courses', () => {
 
   return {
     courses, loading, actionLoading, error,
-    index: search, search, show, version, versionUnit, edit: editForm, editForm, new: newForm, newForm,
+    index: search, search, show, dashboard, version, versionUnit, edit: editForm, editForm, new: newForm, newForm,
     create, update, changeStatus, destroy: remove, remove,
   }
 })

@@ -1,24 +1,27 @@
 <script setup lang="ts">
 import CourseViewer from '~/components/course/CourseViewer.vue'
 import CourseEditor from '~/components/course/CourseEditor.vue'
-import type { Course } from '~/stores/courses'
+import type { Course, CourseOutlineSnapshot } from '~/stores/courses'
 import type { Enrolment, EnrolmentActivity, EnrolmentStatus } from '~/stores/enrolments'
 import type { Group } from '~/stores/groups'
 import { displayCourseTitle } from '~/utils/course-display'
 
 const route = useRoute()
+const dashboardRouteName = route.name
 const router = useRouter()
 const courses = useCoursesStore()
-const catalogueApi = useCatalogueStore()
 const enrolmentsApi = useEnrolmentsStore()
 const groupsApi = useGroupsStore()
 const session = useSessionStore()
-const course = ref<Awaited<ReturnType<typeof courses.show>> | null>(null)
+const course = ref<Course | null>(null)
+const snapshot = ref<CourseOutlineSnapshot | null>(null)
 const selectedVersion = ref<number | 'current' | null>(null)
 const catalogueVersions = ref<number[]>([])
 const activeTab = ref('view-course')
 const viewerKey = ref(0)
 const error = ref('')
+const dashboardLoading = ref(true)
+const dashboardFailed = ref(false)
 const statusLoading = ref(false)
 const courseEnrolments = ref<Enrolment[]>([])
 const courseGroups = ref<Group[]>([])
@@ -28,6 +31,7 @@ const loadedGroupsFor = ref('')
 const usersLoading = ref(false)
 const usersError = ref('')
 const loadedEnrolmentsFor = ref('')
+let enrolmentsRequest: Promise<void> | null = null
 const enrolUserDialog = ref(false)
 const loadingLearners = ref(false)
 const learnerOptions = ref<{ title: string; value: string }[]>([])
@@ -77,22 +81,13 @@ const versionOptions = computed(() => {
   if (course.value?.permissions?.change_status || course.value?.permissions?.update) options.unshift({ value: 'current', label: 'Current' })
   return options
 })
-function defaultTabForVersion(version: number | 'current' | null) {
-  if (version === 'current' && course.value?.permissions?.update) return 'view-course'
-  if (course.value?.permissions?.read) return 'view-course'
-  return 'users'
-}
 function dashboardPath(courseId: string, version: number | 'current') {
-  const coursePath = `/courses/${encodeURIComponent(courseId)}`
-  return version === 'current' ? `${coursePath}/dashboard` : `${coursePath}/${version}/dashboard`
+  return `/courses/${encodeURIComponent(courseId)}/${version}/dashboard`
 }
 async function switchVersion(value: string | number) {
   const selection = value === 'current' ? 'current' : Number(value)
   if (!selection || selection === selectedVersion.value) return
-  selectedVersion.value = selection
   if (course.value) await router.push({ path: dashboardPath(course.value.id, selection) })
-  await nextTick()
-  activeTab.value = defaultTabForVersion(selection)
 }
 
 function updateCourse(courseUpdate: Course) {
@@ -155,8 +150,8 @@ async function trackCourseView(courseId: string) {
     const role = String(session.currentRole || '').toLowerCase()
     const userId = String(session.user?.id || '')
     if (!userId || !['learner', 'trainer'].includes(role)) return
-    const enrolments = await enrolmentsApi.search()
-    const enrolment = enrolments.find(item => String(item.course_id) === String(courseId)
+    await loadCourseEnrolments()
+    const enrolment = courseEnrolments.value.find(item => String(item.course_id) === String(courseId)
       && (role === 'learner' ? String(item.learner_id) === userId : item.trainer_ids.some(id => String(id) === userId)))
     if (enrolment) await enrolmentsApi.recordActivity(enrolment.id, { activity_type: 'view_course' })
   } catch {
@@ -185,18 +180,20 @@ function updateEditingTrainer(trainerId: string, selected: unknown) {
 
 async function loadCourseEnrolments(force = false) {
   const courseId = course.value?.id
-  if (!courseId || usersLoading.value || (!force && loadedEnrolmentsFor.value === courseId)) return
+  if (!courseId || (!force && loadedEnrolmentsFor.value === courseId)) return
+  if (enrolmentsRequest) return enrolmentsRequest
   usersLoading.value = true
   usersError.value = ''
-  try {
-    const enrolments = await enrolmentsApi.search()
+  enrolmentsRequest = enrolmentsApi.search().then(enrolments => {
     courseEnrolments.value = enrolments.filter(item => String(item.course_id) === String(courseId))
     loadedEnrolmentsFor.value = courseId
-  } catch (cause) {
+  }).catch(cause => {
     usersError.value = getApiErrorMessage(cause, 'Unable to load course users.')
-  } finally {
+  }).finally(() => {
     usersLoading.value = false
-  }
+    enrolmentsRequest = null
+  })
+  return enrolmentsRequest
 }
 
 async function loadCourseGroups(force = false) {
@@ -317,7 +314,7 @@ async function refreshCourse() {
   if (!course.value) return
   statusLoading.value = true
   try {
-    course.value = await courses.show(course.value.id)
+    course.value = { ...course.value, ...await courses.show(course.value.id) }
   } catch (cause) {
     error.value = getApiErrorMessage(cause, 'Unable to refresh course status.')
   } finally {
@@ -335,7 +332,7 @@ async function changeStatus(status: string) {
       course.value.status = 'publishing'
       return
     }
-    course.value = await courses.show(updated.id)
+    course.value = { ...course.value, ...await courses.show(updated.id) }
   } catch (cause) {
     error.value = getApiErrorMessage(cause, 'Unable to change course status.')
   } finally {
@@ -343,37 +340,45 @@ async function changeStatus(status: string) {
   }
 }
 
-onMounted(async () => {
-  try {
-    const requestedSegment = String(route.params.version || '')
-    course.value = await courses.show(String(route.params.id), !requestedSegment || requestedSegment === 'current')
-    void trackCourseView(course.value.id)
-    if (course.value.catalogue_course_id) {
-      const catalogueCourse = await catalogueApi.course(course.value.catalogue_course_id)
-      catalogueVersions.value = catalogueCourse.versions
-      const catalogueVersion = catalogueVersions.value.includes(Number(requestedSegment))
-        ? Number(requestedSegment)
-        : catalogueCourse.version
-      selectedVersion.value = catalogueVersion
-      activeTab.value = 'view-course'
-      if (requestedSegment !== String(catalogueVersion)) {
-        await router.replace({ path: dashboardPath(course.value.id, catalogueVersion) })
-      }
-      return
-    }
-    const validSelection = versionOptions.value.some(item => String(item.value) === requestedSegment)
-    selectedVersion.value = validSelection
-      ? (requestedSegment === 'current' ? 'current' : Number(requestedSegment))
-      : (course.value.permissions?.change_status ? 'current' : versionOptions.value.find(item => item.value !== 'current')?.value ?? null)
-    activeTab.value = defaultTabForVersion(selectedVersion.value)
-    const canonicalSegment = String(selectedVersion.value || 'current')
-    if (requestedSegment !== canonicalSegment || !requestedSegment || requestedSegment === 'current') {
-      await router.replace({ path: dashboardPath(course.value.id, selectedVersion.value || 'current') })
-    }
-  } catch (cause) {
-    error.value = getApiErrorMessage(cause, 'Unable to load course.')
+let dashboardRequest = 0
+async function loadDashboard() {
+  if (route.name !== dashboardRouteName) return
+  const request = ++dashboardRequest
+  const path = route.path
+  if (course.value && path === dashboardPath(course.value.id, selectedVersion.value ?? 'current')) {
+    dashboardLoading.value = false
+    dashboardFailed.value = false
+    error.value = ''
+    return
   }
-})
+  const requested = route.params.version ? String(route.params.version) : undefined
+  dashboardLoading.value = true
+  dashboardFailed.value = false
+  error.value = ''
+  try {
+    const data = await courses.dashboard(String(route.params.id), requested)
+    if (request !== dashboardRequest || path !== router.currentRoute.value.path) return
+    course.value = data.course
+    snapshot.value = data.snapshot
+    selectedVersion.value = data.selection
+    catalogueVersions.value = data.catalogue_versions
+    activeTab.value = 'view-course'
+    void trackCourseView(data.course.id)
+    const canonicalPath = dashboardPath(data.course.id, data.selection ?? 'current')
+    if (path !== canonicalPath) await router.replace({ path: canonicalPath, query: route.query, hash: route.hash })
+  } catch (cause) {
+    if (request === dashboardRequest) {
+      dashboardFailed.value = true
+      error.value = getApiErrorMessage(cause, 'Unable to load course.')
+    }
+  } finally {
+    if (request === dashboardRequest) dashboardLoading.value = false
+  }
+}
+
+onMounted(loadDashboard)
+watch(() => route.path, loadDashboard)
+onBeforeUnmount(() => { dashboardRequest++ })
 </script>
 
 <template>
@@ -393,6 +398,7 @@ onMounted(async () => {
           item-title="label"
           item-value="value"
           :items="versionOptions"
+          :loading="dashboardLoading"
           label="Version"
           variant="outlined"
           @update:model-value="switchVersion($event)"
@@ -409,8 +415,9 @@ onMounted(async () => {
     </div>
 
     <VAlert v-if="error" class="mx-6 mb-4" color="error" variant="tonal">{{ error }}</VAlert>
+    <VProgressLinear v-if="dashboardLoading && !course" color="primary" indeterminate />
 
-    <template v-if="course && selectedVersion !== null">
+    <template v-if="course && selectedVersion !== null && !dashboardFailed">
       <VTabs v-model="activeTab" color="primary">
         <VTab v-if="course.permissions?.read && !(course.permissions?.update && selectedVersion === 'current')" prepend-icon="mdi-eye-outline" value="view-course">View course</VTab>
         <VTab v-if="course.permissions?.update && selectedVersion === 'current'" prepend-icon="mdi-pencil-outline" value="view-course">View course</VTab>
@@ -421,7 +428,7 @@ onMounted(async () => {
 
       <VWindow v-model="activeTab">
         <VWindowItem v-if="course.permissions?.read && !(course.permissions?.update && selectedVersion === 'current')" value="view-course">
-          <CourseViewer :key="viewerKey" :course-id="course.id" :initial-course="course" embedded :selected-version="selectedVersion" />
+          <CourseViewer :key="`${selectedVersion}:${viewerKey}`" :course-id="course.id" :initial-course="course" :initial-snapshot="snapshot" embedded :selected-version="selectedVersion" />
         </VWindowItem>
         <VWindowItem v-if="course.permissions?.update && selectedVersion === 'current'" value="view-course">
           <CourseEditor :course-id="course.id" :initial-course="course" embedded @content-updated="viewerKey++" @course-updated="updateCourse" />
