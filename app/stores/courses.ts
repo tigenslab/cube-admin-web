@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import type { ApiFormSchema } from '~/types/api-form'
-import type { VersionMetadata } from '~/types/course-resources'
+import type { CourseResourceItem, VersionMetadata } from '~/types/course-resources'
+import type { CatalogueBlockTitle } from '~/stores/catalogue'
 import { useApiActions } from '~/composables/useApiActions'
 
 export interface Course {
@@ -18,6 +19,7 @@ export interface Course {
   content?: Record<string, unknown>
   created_at?: string
   updated_at?: string
+  current_outline?: { items: CourseResourceItem[]; units: (CourseResourceItem & { blocks?: CatalogueBlockTitle[] })[] }
 }
 
 export interface CoursePublishJob { job: { notification_id: string; status: string } }
@@ -35,8 +37,10 @@ export const useCoursesStore = defineStore('courses', () => {
     return data
   }
 
-  async function show(id: string) {
-    return request(() => api<Course>(`/courses/${id}`), 'Unable to load the course.')
+  async function show(id: string, includeOutline = false) {
+    return request(() => api<Course>(`/courses/${encodeURIComponent(id)}`, {
+      query: includeOutline ? { include: 'outline' } : undefined,
+    }), 'Unable to load the course.')
   }
 
   async function version(id: string, version: number) {

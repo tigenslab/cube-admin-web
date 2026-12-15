@@ -127,12 +127,19 @@ const blockVjsfSchema = computed<ApiFormSchema | null>(() => {
 })
 let componentsRequest = 0
 let loadRequest = 0
+let initialComponents: { blockId: string; items: UnitBlockComponent[] } | null = null
 
 watch(activeBlockId, async (blockId) => {
   const request = ++componentsRequest
   blockComponents.value = []
   error.value = ''
   if (!blockId) {
+    componentsLoading.value = false
+    return
+  }
+  if (initialComponents?.blockId === blockId) {
+    blockComponents.value = initialComponents.items
+    initialComponents = null
     componentsLoading.value = false
     return
   }
@@ -167,14 +174,18 @@ async function load(reloadStructure = false) {
   const request = ++loadRequest
   loading.value = true
   error.value = ''
+  initialComponents = null
   activeBlockId.value = null
   blockComponents.value = []
   try {
     const shouldLoadStructure = reloadStructure || !course.value || structureVersion.value !== versionSegment.value
-    const courseData = shouldLoadStructure ? await courses.show(courseId) : course.value!
-    if (request !== loadRequest) return
-    course.value = courseData
+    const requestedBlockId = typeof route.params.blockId === 'string'
+      ? route.params.blockId
+      : typeof route.query.block === 'string' ? route.query.block : null
     if (selectedVersion.value) {
+      const courseData = shouldLoadStructure ? await courses.show(courseId) : course.value!
+      if (request !== loadRequest) return
+      course.value = courseData
       const [courseSnapshot, snapshot] = await Promise.all([
         shouldLoadStructure ? courses.version(courseId, selectedVersion.value) : Promise.resolve(null),
         courses.versionUnit(courseId, selectedVersion.value, unitId.value),
@@ -186,27 +197,20 @@ async function load(reloadStructure = false) {
       }
       unit.value = { id: unitId.value, ...snapshot.unit } as CourseResourceItem
       blocks.value = flattenSnapshotBlocks(snapshot.blocks)
+      activeBlockId.value = blocks.value.some(block => block.id === requestedBlockId) ? requestedBlockId
+        : blocks.value.find(block => !blocks.value.some(candidate => candidate.ancestry?.split('/').includes(block.id)))?.id || null
     } else {
-      const [unitForm, blockData, courseUnitData] = await Promise.all([
-        unitsApi.editForm(courseId, unitId.value),
-        unitBlocksApi.list(courseId, unitId.value),
-        shouldLoadStructure ? courseUnitsApi.list(courseId) : Promise.resolve(null),
-      ])
+      const workspace = await unitsApi.workspace(courseId, unitId.value, requestedBlockId, shouldLoadStructure)
       if (request !== loadRequest) return
-      if (courseUnitData) {
-        setCourseUnits(courseUnitData.items, courseUnitData.units)
+      course.value = workspace.course
+      if (workspace.structure) {
+        setCourseUnits(workspace.structure.items, workspace.structure.units)
         structureVersion.value = versionSegment.value
       }
-      unit.value = { id: unitId.value, ...unitForm.vjsf.model } as CourseResourceItem
-      blocks.value = blockData.items
-    }
-    const requestedBlockId = typeof route.params.blockId === 'string'
-      ? route.params.blockId
-      : typeof route.query.block === 'string' ? route.query.block : null
-    if (requestedBlockId && blocks.value.some(block => block.id === requestedBlockId)) {
-      activeBlockId.value = requestedBlockId
-    } else if (!blocks.value.some(block => block.id === activeBlockId.value)) {
-      activeBlockId.value = blocks.value.find(block => !blocks.value.some(candidate => candidate.ancestry?.split('/').includes(block.id)))?.id || null
+      unit.value = workspace.unit
+      blocks.value = workspace.blocks
+      if (workspace.activeBlockId) initialComponents = { blockId: workspace.activeBlockId, items: workspace.components }
+      activeBlockId.value = workspace.activeBlockId
     }
     if (activeBlockId.value && route.params.blockId !== activeBlockId.value) {
       await router.replace(blockPath(activeBlockId.value))

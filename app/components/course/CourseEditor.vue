@@ -5,7 +5,7 @@ import type { ApiFormSchema } from '~/types/api-form'
 import type { CatalogueBlockTitle, CatalogueCourseContent, CatalogueOutlineRow, CatalogueUnitSnapshot } from '~/stores/catalogue'
 import CatalogueOutline from '~/components/CatalogueOutline.vue'
 import { displayCourseUnitCode, displayCourseUnitTitle } from '~/utils/course-unit-display'
-const props = defineProps<{ embedded?: boolean; courseId?: string }>()
+const props = defineProps<{ embedded?: boolean; courseId?: string; initialCourse?: Course }>()
 const emit = defineEmits<{
   courseUpdated: [course: Course]
   contentUpdated: []
@@ -15,7 +15,6 @@ const coursesStore = useCoursesStore()
 const courseEdit = useCourseEditModel()
 const courseUnitsApi = useCourseUnitsStore()
 const unitsApi = useUnitsStore()
-const unitBlocksApi = useUnitBlocksStore()
 const catalogueApi = useCatalogueStore()
 const course = ref<Course | null>(null)
 const units = ref<CourseResourceItem[]>([])
@@ -74,30 +73,6 @@ const outlineTree = computed(() => {
   })
   return filterRows(roots)
 })
-
-function blockTitleTree(items: CourseResourceItem[]): CatalogueBlockTitle[] {
-  const nodes = new Map<string, CatalogueBlockTitle & { ancestry?: string }>()
-  const roots: CatalogueBlockTitle[] = []
-  for (const item of items) nodes.set(item.id, {
-    id: item.id,
-    title: item.title || String(item.content?.title || item.type || 'Untitled block'),
-    type: item.type,
-    icon: String(item.merged_content?.icon || item.content?.icon || ''),
-    ancestry: item.ancestry,
-    children: [],
-  })
-  for (const item of items) {
-    const node = nodes.get(item.id)!
-    const parentId = item.ancestry?.split('/').filter(Boolean).at(-1)
-    const parent = parentId ? nodes.get(parentId) : undefined
-    if (parent) parent.children!.push(node)
-    else roots.push(node)
-  }
-  const clean = (rows: CatalogueBlockTitle[]): CatalogueBlockTitle[] => rows.map(({ id, title, type, icon, children }) => ({
-    id, title, ...(type ? { type } : {}), ...(icon ? { icon } : {}), ...(children?.length ? { children: clean(children) } : {}),
-  }))
-  return clean(roots)
-}
 
 const outlineUnits = computed<CatalogueUnitSnapshot[]>(() => units.value.map(unit => ({
   unit_id: unit.id,
@@ -184,22 +159,14 @@ function removeUnitReference(referenceId: string) {
   if (reference) return deleteOutlineItem(reference)
 }
 
-async function loadUnits() {
+async function loadUnits(initialCourse?: Course) {
   loadingUnits.value = true
   try {
-    const [unitData, outlineData, catalogueData] = await Promise.all([
-      unitsApi.list(courseId),
-      courseUnitsApi.list(courseId),
-      course.value?.catalogue_course_id ? catalogueApi.course(course.value.catalogue_course_id) : Promise.resolve(null),
-    ])
-    const allUnits = [...unitData.items]
-    for (const referencedUnit of outlineData.units || []) {
-      if (!allUnits.some(unit => unit.id === referencedUnit.id)) allUnits.push(referencedUnit)
-    }
-    const localUnits = await Promise.all(allUnits.map(async (unit) => {
-      const { items } = await unitBlocksApi.list(courseId, unit.id).catch(() => ({ items: [] }))
-      return { ...unit, blocks: blockTitleTree(items) }
-    }))
+    const current = initialCourse?.current_outline ? initialCourse : await coursesStore.show(courseId, true)
+    course.value = current
+    if (!current.current_outline) throw new Error('The course outline was not returned.')
+    const catalogueData = current.catalogue_course_id ? await catalogueApi.course(current.catalogue_course_id) : null
+    const localUnits = current.current_outline.units
     const catalogueUnits: CourseResourceItem[] = (catalogueData?.units || []).map(reference => ({
       ...reference.unit,
       id: reference.unit.id || reference.unit_id,
@@ -211,7 +178,7 @@ async function loadUnits() {
     units.value = [...catalogueUnits, ...localUnits]
     outline.value = [
       ...(catalogueData ? flattenCatalogueOutline(catalogueData.course_units) : []),
-      ...outlineData.items,
+      ...current.current_outline.items,
     ]
   } catch (cause) {
     error.value = getApiErrorMessage(cause, 'Unable to load course units.')
@@ -220,22 +187,14 @@ async function loadUnits() {
   }
 }
 
-onMounted(async () => {
-  try {
-    course.value = await coursesStore.show(String(route.params.id))
-  } catch (cause) {
-    error.value = getApiErrorMessage(cause, 'Unable to load course.')
-  }
-  if (course.value) {
-    if (!await courseEdit.load(course.value)) {
-      error.value = courseEdit.error.value
-    } else if (!course.value.package_id) {
-      const packageId = courseEdit.form.value?.model.package_id
-      if (packageId) course.value.package_id = String(packageId)
-    }
-    await loadUnits()
-  }
-})
+onMounted(() => loadUnits(props.initialCourse))
+
+async function openCourseDetails() {
+  if (!course.value) return
+  detailsDialog.value = true
+  error.value = null
+  if (!await courseEdit.load(course.value)) error.value = courseEdit.error.value
+}
 
 async function submit() {
   if (!course.value || !courseEdit.form.value) return
@@ -402,11 +361,11 @@ function blockEditPath(unitId: string, blockId: string) {
     </div>
     <div class="d-flex ga-3">
       <VBtn :to="`/courses/${courseId}/dashboard`" variant="text">Back</VBtn>
-      <VBtn color="primary" prepend-icon="mdi-pencil-outline" :disabled="!course?.permissions?.update" @click="detailsDialog = true">Course details</VBtn>
+      <VBtn color="primary" prepend-icon="mdi-pencil-outline" :disabled="!course?.permissions?.update" @click="openCourseDetails">Course details</VBtn>
     </div>
   </section>
   <div v-else class="d-flex justify-end pa-5 pb-0">
-    <VBtn color="primary" prepend-icon="mdi-pencil-outline" @click="detailsDialog = true">Edit course details</VBtn>
+    <VBtn color="primary" prepend-icon="mdi-pencil-outline" @click="openCourseDetails">Edit course details</VBtn>
   </div>
   <VAlert v-if="error && !detailsDialog" class="mb-5" color="error" density="compact" variant="tonal">{{ error }}</VAlert>
 
@@ -442,6 +401,7 @@ function blockEditPath(unitId: string, blockId: string) {
       <VCardTitle class="pa-6 pb-2">Course details</VCardTitle>
       <VCardText class="pa-6 pt-2">
         <VAlert v-if="error" class="mb-5" color="error" density="compact" variant="tonal">{{ error }}</VAlert>
+        <VProgressLinear v-if="courseEdit.loading.value" indeterminate />
         <VForm @submit.prevent="submit">
           <FormsVjsfForm v-if="courseEdit.form.value" v-model="courseEdit.form.value.model" :schema="courseEdit.form.value.schema" />
           <div class="d-flex justify-end ga-3 mt-4">

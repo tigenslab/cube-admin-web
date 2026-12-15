@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { Course } from '~/stores/courses'
 import type { CourseResourceItem } from '~/types/course-resources'
-import type { CatalogueBlockTitle, CatalogueCourseContent, CatalogueOutlineRow, CatalogueUnitSnapshot } from '~/stores/catalogue'
+import type { CatalogueCourseContent, CatalogueOutlineRow, CatalogueUnitSnapshot } from '~/stores/catalogue'
 import CatalogueOutline from '~/components/CatalogueOutline.vue'
 
 const props = defineProps<{
   embedded?: boolean
   courseId?: string
+  initialCourse?: Course
   enrolmentId?: string
   selectedVersion?: number | 'current' | null
 }>()
@@ -14,10 +15,7 @@ const route = useRoute()
 const router = useRouter()
 const courseId = computed(() => props.courseId || String(route.params.id))
 const courses = useCoursesStore()
-const courseUnitsApi = useCourseUnitsStore()
 const catalogueApi = useCatalogueStore()
-const unitBlocksApi = useUnitBlocksStore()
-const unitsApi = useUnitsStore()
 const course = ref<Course | null>(null)
 const units = ref<CourseResourceItem[]>([])
 const outline = ref<CourseResourceItem[]>([])
@@ -72,30 +70,6 @@ const outlineUnits = computed<CatalogueUnitSnapshot[]>(() => units.value.map((un
   blocks: ((unit as CourseResourceItem & { blocks?: CatalogueUnitSnapshot['blocks'] }).blocks || []),
 })))
 
-function blockTitleTree(items: CourseResourceItem[]): CatalogueBlockTitle[] {
-  const nodes = new Map<string, CatalogueBlockTitle & { ancestry?: string }>()
-  const roots: CatalogueBlockTitle[] = []
-  for (const item of items) nodes.set(item.id, {
-    id: item.id,
-    title: item.title || String(item.content?.title || item.type || 'Untitled block'),
-    type: item.type,
-    icon: String(item.merged_content?.icon || item.content?.icon || ''),
-    ancestry: item.ancestry,
-    children: [],
-  })
-  for (const item of items) {
-    const node = nodes.get(item.id)!
-    const parentId = item.ancestry?.split('/').filter(Boolean).at(-1)
-    const parent = parentId ? nodes.get(parentId) : undefined
-    if (parent) parent.children!.push(node)
-    else roots.push(node)
-  }
-  const clean = (rows: CatalogueBlockTitle[]): CatalogueBlockTitle[] => rows.map(({ id, title, type, icon, children }) => ({
-    id, title, ...(type ? { type } : {}), ...(icon ? { icon } : {}), ...(children?.length ? { children: clean(children) } : {}),
-  }))
-  return clean(roots)
-}
-
 function flattenSnapshotOutline(rows: Record<string, any>[], ancestry = '', result: CourseResourceItem[] = []) {
   for (const row of rows) {
     const rowAncestry = String(row.ancestry ?? ancestry)
@@ -125,7 +99,9 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const courseData = await courses.show(courseId.value)
+    const courseData = props.initialCourse?.id === courseId.value
+      ? props.initialCourse
+      : await courses.show(courseId.value, typeof props.selectedVersion !== 'number')
     course.value = courseData
     if (courseData.catalogue_course_id) {
       const catalogueSnapshot = await catalogueApi.course(
@@ -174,15 +150,11 @@ async function load() {
       delete query.version
       await router.replace({ query })
     }
-    const [unitData, outlineData] = await Promise.all([unitsApi.list(courseId.value), courseUnitsApi.list(courseId.value)])
-    units.value = await Promise.all(unitData.items.map(async (unit) => {
-      const { items } = await unitBlocksApi.list(courseId.value, unit.id).catch(() => ({ items: [] }))
-      return { ...unit, blocks: blockTitleTree(items) }
-    }))
-    outline.value = outlineData.items
-    for (const referencedUnit of outlineData.units || []) {
-      if (!units.value.some(unit => unit.id === referencedUnit.id)) units.value.push(referencedUnit)
-    }
+    const currentCourse = courseData.current_outline ? courseData : await courses.show(courseId.value, true)
+    course.value = currentCourse
+    if (!currentCourse.current_outline) throw new Error('The course outline was not returned.')
+    units.value = currentCourse.current_outline.units
+    outline.value = currentCourse.current_outline.items
   } catch (cause) {
     error.value = getApiErrorMessage(cause, 'Unable to load course units.')
   } finally {

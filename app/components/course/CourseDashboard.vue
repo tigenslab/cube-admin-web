@@ -154,11 +154,10 @@ async function trackCourseView(courseId: string) {
   try {
     const role = String(session.currentRole || '').toLowerCase()
     const userId = String(session.user?.id || '')
+    if (!userId || !['learner', 'trainer'].includes(role)) return
     const enrolments = await enrolmentsApi.search()
     const enrolment = enrolments.find(item => String(item.course_id) === String(courseId)
-      && (role === 'learner' ? String(item.learner_id) === userId
-        : role === 'trainer' ? item.trainer_ids.some(id => String(id) === userId)
-          : true))
+      && (role === 'learner' ? String(item.learner_id) === userId : item.trainer_ids.some(id => String(id) === userId)))
     if (enrolment) await enrolmentsApi.recordActivity(enrolment.id, { activity_type: 'view_course' })
   } catch {
     // Course browsing should not fail if optional activity tracking is unavailable.
@@ -346,9 +345,9 @@ async function changeStatus(status: string) {
 
 onMounted(async () => {
   try {
-    course.value = await courses.show(String(route.params.id))
-    void trackCourseView(course.value.id)
     const requestedSegment = String(route.params.version || '')
+    course.value = await courses.show(String(route.params.id), !requestedSegment || requestedSegment === 'current')
+    void trackCourseView(course.value.id)
     if (course.value.catalogue_course_id) {
       const catalogueCourse = await catalogueApi.course(course.value.catalogue_course_id)
       catalogueVersions.value = catalogueCourse.versions
@@ -422,10 +421,10 @@ onMounted(async () => {
 
       <VWindow v-model="activeTab">
         <VWindowItem v-if="course.permissions?.read && !(course.permissions?.update && selectedVersion === 'current')" value="view-course">
-          <CourseViewer :key="viewerKey" :course-id="course.id" embedded :selected-version="selectedVersion" />
+          <CourseViewer :key="viewerKey" :course-id="course.id" :initial-course="course" embedded :selected-version="selectedVersion" />
         </VWindowItem>
         <VWindowItem v-if="course.permissions?.update && selectedVersion === 'current'" value="view-course">
-          <CourseEditor :course-id="course.id" embedded @content-updated="viewerKey++" @course-updated="updateCourse" />
+          <CourseEditor :course-id="course.id" :initial-course="course" embedded @content-updated="viewerKey++" @course-updated="updateCourse" />
         </VWindowItem>
         <VWindowItem value="users">
           <VCardText class="pa-6">
