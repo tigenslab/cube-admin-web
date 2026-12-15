@@ -1,11 +1,19 @@
+import type { RouteLocationNormalized } from 'vue-router'
+
+interface ApiOptions {
+  route?: RouteLocationNormalized
+  redirectOnUnauthorized?: boolean
+}
+
 /**
  * Creates a REST client configured from Nuxt runtimeConfig.
  * Set NUXT_PUBLIC_API_BASE to point the client at another API.
  */
-export function useApi() {
+export function useApi({ route: routeOverride, redirectOnUnauthorized = true }: ApiOptions = {}) {
   const config = useRuntimeConfig()
   const subdomain = getSubdomain(useRequestURL().hostname)
-  const route = useRoute()
+  const route = routeOverride ?? useRoute()
+  const router = useRouter()
   return $fetch.create({
     baseURL: config.public.apiBase,
     credentials: 'include',
@@ -30,7 +38,7 @@ export function useApi() {
       const session = useSessionStore()
       session.clearSession()
 
-      if (useRoute().path !== '/sessions/login') {
+      if (redirectOnUnauthorized && router.currentRoute.value.path !== '/sessions/login') {
         await navigateTo('/sessions/login')
       }
     }

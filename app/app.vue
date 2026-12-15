@@ -24,8 +24,10 @@ onMounted(() => {
     </div>
     <NuxtRouteAnnouncer />
     <DialogServiceHost />
-    <NuxtLayout v-if="!showLoader">
-      <NuxtPage />
+    <NuxtLayout :name="showLoader ? false : undefined">
+      <NuxtPage v-slot="{ Component }">
+        <component :is="Component" v-if="!showLoader" />
+      </NuxtPage>
     </NuxtLayout>
   </VApp>
 </template>

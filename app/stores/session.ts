@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import type { RouteLocationNormalized } from 'vue-router'
 
 export interface LoginCredentials {
   username: string
@@ -128,7 +129,7 @@ export const useSessionStore = defineStore('session', {
       }
     },
 
-    async hydrate() {
+    async hydrate(route?: RouteLocationNormalized) {
       console.debug('[session.hydrate] called', {
         isAuthenticated: this.isAuthenticated,
         isHydrating: this.isHydrating,
@@ -142,7 +143,7 @@ export const useSessionStore = defineStore('session', {
       this.isHydrating = true
       console.debug('[session.hydrate] started', { isHydrating: this.isHydrating })
       try {
-        const response = await useApi()<LoginResponse>('/sessions/current')
+        const response = await useApi({ route, redirectOnUnauthorized: !route })<LoginResponse>('/sessions/current')
         const payload = response.data ?? response
         const storedUser = (payload.user ?? (payload as LoginResponse & { user_json?: SessionUser }).user_json) as SessionUser | undefined
         this.user = storedUser ?? (payload.username ? { username: payload.username } : null)

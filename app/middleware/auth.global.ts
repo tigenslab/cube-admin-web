@@ -1,7 +1,7 @@
 export default defineNuxtRouteMiddleware(async (to) => {
   const session = useSessionStore()
   if (to.path === '/sessions/login' || to.path === '/sessions/forgot-password') {
-    if (session.isAuthenticated || (import.meta.client && await session.hydrate())) {
+    if (session.isAuthenticated || (import.meta.client && await session.hydrate(to))) {
       return navigateTo('/')
     }
     return
@@ -14,7 +14,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   // browser, where credentials: 'include' sends them to the API directly.
   if (import.meta.server) return
 
-  if (!session.isAuthenticated && !(await session.hydrate())) {
+  if (!session.isAuthenticated && !(await session.hydrate(to))) {
     return navigateTo('/sessions/login')
   }
 })
