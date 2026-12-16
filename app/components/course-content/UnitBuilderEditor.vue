@@ -3,9 +3,11 @@ import type { Course } from '~/stores/courses'
 import type { CourseResourceItem, UnitBlockComponent } from '~/types/course-resources'
 import type { ApiFormSchema } from '~/types/api-form'
 import CourseUnitNavigation from '~/components/course-content/CourseUnitNavigation.vue'
+import BlockComponentContent from '~/components/course-content/BlockComponentContent.vue'
 import type { CourseUnitNavigationRow } from '~/components/course-content/CourseUnitNavigation.vue'
 import { displayCourseUnitCode, displayCourseUnitTitle } from '~/utils/course-unit-display'
 import { displayCourseCode, displayCourseTitle } from '~/utils/course-display'
+import { componentIcon, componentLabel } from '~/components/course-content/block-components/registry'
 
 const props = withDefaults(defineProps<{ mode?: 'edit' | 'view' }>(), { mode: 'edit' })
 const route = useRoute()
@@ -17,6 +19,7 @@ const unitsApi = useUnitsStore()
 const courseUnitsApi = useCourseUnitsStore()
 const unitBlocksApi = useUnitBlocksStore()
 const unitBlockComponentsApi = useUnitBlockComponentsStore()
+const confirmDialog = useConfirmDialog()
 const course = useState<Course | null>(`unit-builder-course-${courseId}`, () => null)
 const courseUnits = useState<CourseUnitNavigationRow[]>(`unit-builder-course-units-${courseId}`, () => [])
 const courseUnitItems = useState<CourseResourceItem[]>(`unit-builder-course-unit-items-${courseId}`, () => [])
@@ -38,7 +41,7 @@ const blockFormSchema = ref<ApiFormSchema | null>(null)
 const componentFormSchema = ref<ApiFormSchema | null>(null)
 const componentFormModel = ref<Partial<Pick<UnitBlockComponent, 'type' | 'content'>>>({})
 const componentEditSchema = ref<ApiFormSchema | null>(null)
-const componentEditModel = ref<Partial<Pick<UnitBlockComponent, 'type' | 'content'>>>({})
+const componentEditModel = ref<Pick<UnitBlockComponent, 'content'>>({ content: {} })
 const unitInfoDialog = ref(false)
 const courseStructureDialog = ref(false)
 const courseStructureSaving = ref(false)
@@ -531,52 +534,6 @@ function blockIcon(block: CourseResourceItem) {
   return String(block.merged_content?.icon || 'mdi-book-outline')
 }
 
-function componentLabel(type: string) {
-  const labels: Record<string, string> = {
-    'T:TXT': 'Text',
-    'T:LST': 'List',
-    'T:MCQ': 'Multiple choice question',
-    'T:TAB': 'Tabbed content',
-    'T:IMG': 'Image',
-    'T:VID': 'Video',
-    'A:ESS': 'Essay',
-  }
-  return labels[type] || type.replaceAll(':', ' · ')
-}
-
-function componentIcon(type: string) {
-  const icons: Record<string, string> = {
-    'T:TXT': 'mdi-format-text',
-    'T:LST': 'mdi-format-list-bulleted',
-    'T:MCQ': 'mdi-help-circle-outline',
-    'T:TAB': 'mdi-tab',
-    'T:IMG': 'mdi-image-outline',
-    'T:VID': 'mdi-video-outline',
-    'A:ESS': 'mdi-text-box-edit-outline',
-  }
-  return icons[type] || 'mdi-shape-outline'
-}
-
-function componentFields(value: Record<string, unknown>) {
-  const fields: { label: string; value: string | number | boolean | (string | number)[] }[] = []
-  const visit = (item: unknown, path: string) => {
-    if (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean') {
-      if (String(item).trim()) fields.push({ label: path, value: item })
-    } else if (Array.isArray(item)) {
-      const values = item.filter(entry => typeof entry === 'string' || typeof entry === 'number') as (string | number)[]
-      if (values.length && values.length === item.length) fields.push({ label: path, value: values })
-      else item.forEach((entry, index) => visit(entry, `${path} ${index + 1}`))
-    } else if (item && typeof item === 'object') {
-      for (const [key, child] of Object.entries(item)) {
-        if (['id', 'type', 'component_id'].includes(key)) continue
-        visit(child, path ? `${path} · ${key.replaceAll('_', ' ')}` : key.replaceAll('_', ' '))
-      }
-    }
-  }
-  visit(value, '')
-  return fields
-}
-
 function blockChildCount(block: CourseResourceItem) {
   return blocks.value.filter(candidate => candidate.ancestry?.split('/').filter(Boolean).at(-1) === block.id).length
 }
@@ -623,7 +580,7 @@ async function deleteBlock(block: CourseResourceItem) {
   }
 }
 
-async function addComponent(type: string, variant: string) {
+async function addComponent(type: string, variant?: string) {
   const blockId = activeBlockId.value
   if (!blockId || !activeBlock.value || isBlockGroup(activeBlock.value) || componentSaving.value) return
   componentSaving.value = true
@@ -638,7 +595,10 @@ async function addComponent(type: string, variant: string) {
     const { item } = await unitBlockComponentsApi.save(courseId, unitId.value, blockId, {
       ...componentFormModel.value,
       type,
-      content: { ...(componentFormModel.value.content || {}), variant, list: [{}] },
+      content: {
+        ...componentFormModel.value.content,
+        ...(variant ? { variant, list: [{}] } : {}),
+      },
     })
     blockComponents.value = [...blockComponents.value, item]
   } catch (cause) {
@@ -656,7 +616,6 @@ async function openComponentEditor(component: UnitBlockComponent) {
     const { vjsf } = await unitBlockComponentsApi.editForm(courseId, unitId.value, component.block_id, component.id)
     componentEditSchema.value = vjsf.schema
     componentEditModel.value = {
-      ...vjsf.model,
       content: { ...(vjsf.model.content || {}) },
     }
     editingComponent.value = component
@@ -675,7 +634,6 @@ async function saveComponent() {
   error.value = ''
   try {
     const { item } = await unitBlockComponentsApi.update(courseId, unitId.value, component.block_id, component.id, {
-      type: componentEditModel.value.type,
       content: componentEditModel.value.content || {},
     })
     blockComponents.value = blockComponents.value.map(existing => existing.id === item.id ? item : existing)
@@ -683,6 +641,31 @@ async function saveComponent() {
     editingComponent.value = null
   } catch (cause) {
     error.value = getApiErrorMessage(cause, 'Unable to save component.')
+  } finally {
+    componentSaving.value = false
+  }
+}
+
+async function deleteComponent(component: UnitBlockComponent) {
+  if (!editable.value || !component.permissions?.delete || componentSaving.value) return
+  const targetUnitId = unitId.value
+  componentSaving.value = true
+  try {
+    const confirmed = await confirmDialog.confirm({
+      title: 'Delete component?',
+      message: `Delete this ${componentLabel(component.type).toLowerCase()} component?`,
+      confirmText: 'Delete',
+      confirmColor: 'error',
+    })
+    if (!confirmed || !editable.value || unitId.value !== targetUnitId || activeBlockId.value !== component.block_id) return
+
+    error.value = ''
+    await unitBlockComponentsApi.remove(courseId, targetUnitId, component.block_id, component.id)
+    if (editable.value && unitId.value === targetUnitId && activeBlockId.value === component.block_id) {
+      blockComponents.value = blockComponents.value.filter(item => item.id !== component.id)
+    }
+  } catch (cause) {
+    error.value = getApiErrorMessage(cause, 'Unable to delete component.')
   } finally {
     componentSaving.value = false
   }
@@ -900,6 +883,7 @@ watch(
                   <VBtn v-bind="menuProps" prepend-icon="mdi-plus" :loading="componentSaving" :disabled="isBlockGroup(activeBlock)" variant="tonal">Add component</VBtn>
                 </template>
                 <VList density="comfortable" min-width="220">
+                  <VListItem prepend-icon="mdi-format-title" title="Heading" @click="addComponent('T:HDG')" />
                   <VListItem prepend-icon="mdi-text" title="Text" @click="addComponent('T:TXT', 'paragraph')" />
                   <VListItem prepend-icon="mdi-format-list-bulleted" title="List" @click="addComponent('T:LST', 'list')" />
                   <VListItem prepend-icon="mdi-help-circle-outline" title="Theory question" @click="addComponent('T:MCQ', 'list')" />
@@ -936,19 +920,21 @@ watch(
                     :disabled="componentSaving"
                     @click="openComponentEditor(component)"
                   />
+                  <VBtn
+                    v-if="editable && component.permissions?.delete"
+                    aria-label="Delete component"
+                    color="error"
+                    density="comfortable"
+                    icon="mdi-delete-outline"
+                    size="small"
+                    variant="text"
+                    :disabled="componentSaving"
+                    @click="deleteComponent(component)"
+                  />
                   <span class="text-caption text-medium-emphasis">{{ String(index + 1).padStart(2, '0') }}</span>
                 </VCardTitle>
                 <VCardText class="component-card-content px-5 pb-5 pt-3">
-                  <template v-if="componentFields(component.content).length">
-                    <div v-for="field in componentFields(component.content)" :key="field.label" class="component-field">
-                      <div v-if="field.label" class="component-field-label">{{ field.label }}</div>
-                      <VList v-if="Array.isArray(field.value)" class="component-value-list" density="compact">
-                        <VListItem v-for="(item, itemIndex) in field.value" :key="`${field.label}-${itemIndex}`" :title="String(item)" prepend-icon="mdi-circle-small" />
-                      </VList>
-                      <p v-else class="component-value">{{ field.value }}</p>
-                    </div>
-                  </template>
-                  <div v-else class="text-body-2 text-medium-emphasis">No displayable content in this component.</div>
+                  <BlockComponentContent :component="component" :show-answer-key="editable" />
                 </VCardText>
               </VCard>
             </div>
@@ -1087,11 +1073,6 @@ watch(
 .component-grid { display: grid; gap: 16px; }
 .component-card { overflow: hidden; }
 .component-card-content { display: grid; gap: 14px; }
-.component-field-label { margin-bottom: 5px; color: #667085; font-size: .75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-.component-value { margin: 0; color: #344054; font-size: .95rem; line-height: 1.7; white-space: pre-line; overflow-wrap: anywhere; }
-.component-value-list { padding: 0; }
-.component-value-list :deep(.v-list-item) { min-height: 32px; padding-inline: 0; }
-.component-value-list :deep(.v-list-item__prepend) { margin-inline-end: 4px; }
 .component-loading { display: flex; align-items: center; gap: 12px; padding: 24px; color: #667085; }
 .workspace-empty { margin-top: 10vh; }
 

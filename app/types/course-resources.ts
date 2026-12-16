@@ -1,3 +1,5 @@
+import type { ApiFormSchema } from './api-form'
+
 export interface VersionMetadata {
   version: number
   type: string
@@ -34,6 +36,10 @@ export interface UnitBlockComponent {
   block_id: string
   content: Record<string, unknown>
   permissions?: Record<string, boolean>
+  activity_forms?: {
+    submission_component?: ApiFormSchema | null
+    grading_component?: ApiFormSchema | null
+  }
 }
 
 export type CourseResourceInput = Partial<Pick<CourseResourceItem,

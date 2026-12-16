@@ -1,17 +1,21 @@
 <script setup lang="ts">
 import type { CourseResourceItem, UnitBlockComponent } from '~/types/course-resources'
 import type { Course } from '~/stores/courses'
+import type { ApiFormSchema } from '~/types/api-form'
 import type { UnitViewerTreeNode } from '~/components/course-content/UnitViewerTree.vue'
 import type { CourseUnitNavigationRow } from '~/components/course-content/CourseUnitNavigation.vue'
 import UnitViewerTree from '~/components/course-content/UnitViewerTree.vue'
 import CourseUnitNavigation from '~/components/course-content/CourseUnitNavigation.vue'
+import BlockComponentContent from '~/components/course-content/BlockComponentContent.vue'
+import { componentIcon, componentLabel } from '~/components/course-content/block-components/registry'
+import { isMultipleChoice, multipleChoiceField, selectedMultipleChoiceIds } from '~/utils/multiple-choice'
 import { displayCourseUnitCode, displayCourseUnitTitle } from '~/utils/course-unit-display'
 import { displayCourseCode, displayCourseTitle } from '~/utils/course-display'
 import type { Enrolment, EnrolmentActivity, EnrolmentStatus } from '~/stores/enrolments'
 
 const route = useRoute()
 const router = useRouter()
-const enrolmentId = route.path.startsWith('/enrolments/') ? String(route.params.id) : ''
+const enrolmentId = route.path.startsWith('/enrolments/') && typeof route.params.id === 'string' ? route.params.id : ''
 const courseId = String(route.params.courseId || route.params.id)
 const unitId = String(route.params.unitId)
 const courses = useCoursesStore()
@@ -34,18 +38,18 @@ const componentsLoading = ref(false)
 const activeEnrolment = ref<Enrolment | null>(null)
 const activityHistory = ref<EnrolmentActivity[]>([])
 const activityError = ref('')
-const answerDrafts = ref<Record<string, string>>({})
+const answerDrafts = ref<Record<string, Record<string, unknown>>>({})
+const answerFiles = ref<Record<string, File[]>>({})
 const answerSaving = ref<Record<string, boolean>>({})
+const downloadingAttachment = ref('')
 const unitMarkDialog = ref(false)
 const unitMarkOutcome = ref<'competent' | 'not_yet_competent' | 'not_competent'>('competent')
 const unitMarkDraft = ref(false)
 const unitMarkFeedback = ref('')
 const markingUnit = ref(false)
-const componentMarkOutcomes = ref<Record<string, 'competent' | 'not_yet_competent' | 'not_competent'>>({})
-const componentMarkDrafts = ref<Record<string, boolean>>({})
-const componentMarkFeedback = ref<Record<string, string>>({})
+const componentMarkFields = ref<Record<string, Record<string, unknown>>>({})
 const componentMarkSaving = ref<Record<string, boolean>>({})
-const markingOutcomes = [
+const unitMarkingOutcomes = [
   { title: 'Competent', value: 'competent' },
   { title: 'Not yet competent', value: 'not_yet_competent' },
   { title: 'Not competent', value: 'not_competent' },
@@ -67,6 +71,8 @@ const selectedVersion = computed(() => {
 })
 const isCatalogueUnit = computed(() => Boolean(catalogueCourseId.value))
 const selectedCatalogueVersion = ref<number | null>(null)
+const catalogueCourseVersion = ref<number | null>(null)
+const activityCourseVersion = computed(() => isCatalogueUnit.value ? catalogueCourseVersion.value : selectedVersion.value)
 const versionSegment = computed(() => selectedVersion.value ? String(selectedVersion.value) : 'current')
 const courseDashboardPath = computed(() => enrolmentId
   ? `/enrolments/${encodeURIComponent(enrolmentId)}/dashboard`
@@ -100,23 +106,20 @@ const activeBlock = computed(() => blocks.value.find(block => block.id === activ
 let componentsRequest = 0
 
 async function findEnrolment() {
+  if (!enrolmentId) return
   try {
     const items = await enrolmentsApi.search()
-    const role = String(session.currentRole || '').toLowerCase()
-    const userId = String(session.user?.id || '')
-    const requestedEnrolmentId = enrolmentId
-    activeEnrolment.value = requestedEnrolmentId
-      ? items.find(item => String(item.id) === requestedEnrolmentId && String(item.course_id) === courseId) || null
-      : items.find(item => String(item.course_id) === courseId
-        && (role === 'learner' ? String(item.learner_id) === userId
-          : role === 'trainer' ? (item.trainer_ids || []).some(id => String(id) === userId)
-            : true)) || null
+    activeEnrolment.value = items.find(item => String(item.id) === enrolmentId && String(item.course_id) === courseId) || null
     if (activeEnrolment.value) {
       const history = await enrolmentsApi.activities(activeEnrolment.value.id)
       activityHistory.value = history
+      answerDrafts.value = {}
+      answerFiles.value = {}
       for (const activity of history) {
-        if (activity.activity_type === 'answered' && activity.component_id && typeof activity.activity_data?.answer === 'string') {
-          answerDrafts.value[activity.component_id] = activity.activity_data.answer
+        const version = activity.activity_data?.course_version
+        if (activity.activity_type === 'answered' && activity.component_id && activity.activity_data
+          && (version === undefined || version === activityCourseVersion.value)) {
+          answerDrafts.value[activity.component_id] = { ...activity.activity_data }
         }
       }
       await enrolmentsApi.recordActivity(activeEnrolment.value.id, { activity_type: 'view_course' })
@@ -143,16 +146,26 @@ async function recordView(activity_type: 'view_unit' | 'view_block', blockId?: s
 }
 
 async function saveAnswer(component: UnitBlockComponent) {
-  if (!activeEnrolment.value || !canAnswer.value) return
+  const enrolment = activeEnrolment.value
+  if (!enrolment || answerSaving.value[component.id] || !canSaveAnswer(component)) return
   answerSaving.value[component.id] = true
   activityError.value = ''
   try {
-    await enrolmentsApi.recordActivity(activeEnrolment.value.id, {
+    const files = component.type === 'A:ESS' ? answerFiles.value[component.id] || [] : []
+    const saved = await enrolmentsApi.recordActivity(enrolment.id, {
       activity_type: 'answered', unit_id: unitId, block_id: activeBlockId.value || undefined,
-      component_id: component.id, activity_data: { answer: answerDrafts.value[component.id] || '' },
-    })
-    activityHistory.value = await enrolmentsApi.activities(activeEnrolment.value.id, { unit_id: unitId })
-    activeEnrolment.value.status = activeEnrolment.value.status === 'new' ? 'in_progress' : activeEnrolment.value.status
+      component_id: component.id,
+      ...((isMultipleChoice(component) || component.type === 'A:ESS') && activityCourseVersion.value
+        ? { course_version: activityCourseVersion.value } : {}),
+      activity_data: isMultipleChoice(component)
+        ? { selected_choice_ids: selectedMultipleChoiceIds(component, answerDrafts.value[component.id]) }
+        : answerDrafts.value[component.id] || {},
+    }, files)
+    if (files.length) answerFiles.value[component.id] = []
+    if (enrolment.status === 'new') enrolment.status = 'in_progress'
+    activityHistory.value = [...activityHistory.value.filter(item => item.id !== saved.id), saved]
+    const history = await enrolmentsApi.activities(enrolment.id, { unit_id: unitId })
+    activityHistory.value = history.some(item => item.id === saved.id) ? history : [...history, saved]
   } catch (cause) {
     activityError.value = getApiErrorMessage(cause, 'Unable to save your answer.')
   } finally {
@@ -183,15 +196,13 @@ async function startAnotherAttempt() {
 }
 
 async function markComponent(component: UnitBlockComponent) {
-  if (!activeEnrolment.value || !activeBlockId.value || !canMark.value) return
+  if (!activeEnrolment.value || !activeBlockId.value || !canMark.value || !component.activity_forms?.grading_component) return
   componentMarkSaving.value[component.id] = true
   activityError.value = ''
   try {
     await enrolmentsApi.markComponent(activeEnrolment.value.id, {
+      ...componentMarkFields.value[component.id],
       unit_id: unitId, block_id: activeBlockId.value, component_id: component.id,
-      outcome: componentMarkOutcomes.value[component.id] || 'competent',
-      draft: Boolean(componentMarkDrafts.value[component.id]),
-      feedback: componentMarkFeedback.value[component.id] || '',
     })
     activityHistory.value = await enrolmentsApi.activities(activeEnrolment.value.id, { unit_id: unitId })
   } catch (cause) {
@@ -219,6 +230,19 @@ async function markUnit() {
     markingUnit.value = false
   }
 }
+
+function formDefaults(form: ApiFormSchema) {
+  return Object.fromEntries(Object.entries(form.properties || {}).flatMap(([key, field]) =>
+    field.default === undefined ? [] : [[key, structuredClone(toRaw(field.default))]],
+  ))
+}
+
+watch(blockComponents, components => {
+  for (const { id, activity_forms: forms } of components) {
+    if (forms?.submission_component) answerDrafts.value[id] ??= formDefaults(forms.submission_component)
+    if (forms?.grading_component) componentMarkFields.value[id] ??= formDefaults(forms.grading_component)
+  }
+})
 
 watch(activeBlockId, async (blockId) => {
   const request = ++componentsRequest
@@ -267,50 +291,40 @@ function blockTitle(block: CourseResourceItem) {
   return block.title || String(block.content?.title || block.metadata?.title || 'Untitled block')
 }
 
-function componentLabel(type: string) {
-  const labels: Record<string, string> = {
-    'T:TXT': 'Text',
-    'T:LST': 'List',
-    'T:MCQ': 'Multiple choice question',
-    'T:TAB': 'Tabbed content',
-    'T:IMG': 'Image',
-    'T:VID': 'Video',
-    'A:ESS': 'Essay',
+function canSaveAnswer(component: UnitBlockComponent) {
+  if (component.type === 'A:ESS') {
+    const answer = answerDrafts.value[component.id]?.answer
+    return canAnswer.value && Boolean(component.activity_forms?.submission_component)
+      && Boolean((typeof answer === 'string' && answer.trim()) || answerFiles.value[component.id]?.length)
   }
-  return labels[type] || type.replaceAll(':', ' · ')
+  return canAnswer.value && Boolean(component.activity_forms?.submission_component)
+    && (!isMultipleChoice(component) || selectedMultipleChoiceIds(component, answerDrafts.value[component.id]).length > 0)
 }
 
-function componentIcon(type: string) {
-  const icons: Record<string, string> = {
-    'T:TXT': 'mdi-format-text',
-    'T:LST': 'mdi-format-list-bulleted',
-    'T:MCQ': 'mdi-help-circle-outline',
-    'T:TAB': 'mdi-tab',
-    'T:IMG': 'mdi-image-outline',
-    'T:VID': 'mdi-video-outline',
-    'A:ESS': 'mdi-text-box-edit-outline',
-  }
-  return icons[type] || 'mdi-shape-outline'
+function activityAttachments(activity: EnrolmentActivity) {
+  const files = activity.activity_data?.attachments
+  if (!Array.isArray(files)) return []
+  return files.filter((file): file is { id: string; name: string } =>
+    typeof file?.id === 'string' && typeof file?.name === 'string')
 }
 
-function componentFields(value: Record<string, unknown>) {
-  const fields: { label: string; value: string | number | boolean | (string | number)[] }[] = []
-  const visit = (item: unknown, path: string) => {
-    if (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean') {
-      if (String(item).trim()) fields.push({ label: path, value: item })
-    } else if (Array.isArray(item)) {
-      const values = item.filter(entry => typeof entry === 'string' || typeof entry === 'number') as (string | number)[]
-      if (values.length && values.length === item.length) fields.push({ label: path, value: values })
-      else item.forEach((entry, index) => visit(entry, `${path} ${index + 1}`))
-    } else if (item && typeof item === 'object') {
-      for (const [key, child] of Object.entries(item)) {
-        if (['id', 'type', 'component_id'].includes(key)) continue
-        visit(child, path ? `${path} · ${key.replaceAll('_', ' ')}` : key.replaceAll('_', ' '))
-      }
-    }
+async function downloadAttachment(activity: EnrolmentActivity, attachment: { id: string; name: string }) {
+  if (!activeEnrolment.value || downloadingAttachment.value) return
+  downloadingAttachment.value = attachment.id
+  activityError.value = ''
+  try {
+    const file = await enrolmentsApi.downloadAnswerAttachment(activeEnrolment.value.id, activity.id, attachment.id)
+    const url = URL.createObjectURL(file)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = attachment.name
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch (cause) {
+    activityError.value = getApiErrorMessage(cause, 'Unable to download attachment.')
+  } finally {
+    downloadingAttachment.value = ''
   }
-  visit(value, '')
-  return fields
 }
 
 function blockPath(blockId: string) {
@@ -417,7 +431,6 @@ async function load() {
   try {
     const courseData = await courses.show(courseId)
     course.value = courseData
-    await findEnrolment()
     catalogueCourseId.value = courseData.catalogue_course_id || null
     if (isCatalogueUnit.value) {
       const courseSnapshot = await catalogueApi.course(catalogueCourseId.value!, selectedVersion.value || undefined)
@@ -427,6 +440,7 @@ async function load() {
       unit.value = { id: unitId, ...snapshot.unit } as CourseResourceItem
       blocks.value = flattenSnapshotBlocks(snapshot.blocks)
       selectedCatalogueVersion.value = snapshot.unit_version
+      catalogueCourseVersion.value = snapshot.course_version
     } else if (selectedVersion.value) {
       const [courseSnapshot, snapshot] = await Promise.all([
         courses.version(courseId, selectedVersion.value),
@@ -446,6 +460,7 @@ async function load() {
       setCourseUnits(courseUnitData.items, courseUnitData.units)
     }
     if (!unit.value) throw new Error('Unit not found.')
+    await findEnrolment()
     openGroups.value = blocks.value
       .filter(block => ['T:G', 'A:G'].includes(block.type))
       .map(block => block.id)
@@ -619,28 +634,22 @@ watch([() => route.params.version, () => route.query.version], () => {
                   <span class="text-caption text-medium-emphasis">{{ String(index + 1).padStart(2, '0') }}</span>
                 </VCardTitle>
                 <VCardText class="component-card-content px-5 pb-5 pt-3">
-                  <template v-if="componentFields(component.content).length">
-                    <div v-for="field in componentFields(component.content)" :key="field.label" class="component-field">
-                      <div v-if="field.label" class="component-field-label">{{ field.label }}</div>
-                      <VList v-if="Array.isArray(field.value)" class="component-value-list" density="compact">
-                        <VListItem v-for="(item, itemIndex) in field.value" :key="`${field.label}-${itemIndex}`" :title="String(item)" prepend-icon="mdi-circle-small" />
-                      </VList>
-                      <p v-else class="component-value">{{ field.value }}</p>
-                    </div>
-                  </template>
-                  <div v-else class="text-body-2 text-medium-emphasis">No displayable content in this component.</div>
-                  <div v-if="component.type.startsWith('A:') && canAnswer" class="mt-5">
-                    <VTextarea v-model="answerDrafts[component.id]" auto-grow label="Your answer" rows="3" variant="outlined" />
-                    <VBtn color="primary" :loading="answerSaving[component.id]" @click="saveAnswer(component)">Save answer</VBtn>
+                  <BlockComponentContent
+                    v-model:answer="answerDrafts[component.id]"
+                    v-model:files="answerFiles[component.id]"
+                    :component="component"
+                    :can-answer="canAnswer && Boolean(component.activity_forms?.submission_component)"
+                    :show-answer-key="component.type === 'A:ESS' && Boolean(activeEnrolment) && !isLearner"
+                    :answer-busy="answerSaving[component.id]"
+                  />
+                  <div v-if="canAnswer && component.activity_forms?.submission_component && (!isMultipleChoice(component) || multipleChoiceField(component))" class="mt-5">
+                    <FormsVjsfForm v-if="!isMultipleChoice(component) && component.type !== 'A:ESS'" v-model="answerDrafts[component.id]" :schema="component.activity_forms.submission_component" />
+                    <VBtn color="primary" :disabled="!canSaveAnswer(component)" :loading="answerSaving[component.id]" @click="saveAnswer(component)">Save answer</VBtn>
                   </div>
-                  <div v-if="canMark" class="component-marking mt-5">
+                  <div v-if="canMark && component.activity_forms?.grading_component" class="component-marking mt-5">
                     <div class="text-subtitle-2 mb-3">Trainer marking</div>
-                    <VSelect v-model="componentMarkOutcomes[component.id]" :items="markingOutcomes" item-title="title" item-value="value" label="Outcome" variant="outlined" />
-                    <VTextarea v-model="componentMarkFeedback[component.id]" auto-grow label="Feedback" rows="2" variant="outlined" />
-                    <div class="d-flex align-center justify-space-between">
-                      <VCheckbox v-model="componentMarkDrafts[component.id]" density="compact" hide-details label="Save as draft" />
-                      <VBtn color="primary" :loading="componentMarkSaving[component.id]" @click="markComponent(component)">Save marking</VBtn>
-                    </div>
+                    <FormsVjsfForm v-model="componentMarkFields[component.id]" :schema="component.activity_forms.grading_component" />
+                    <VBtn color="primary" :loading="componentMarkSaving[component.id]" @click="markComponent(component)">Save marking</VBtn>
                   </div>
                 </VCardText>
               </VCard>
@@ -653,6 +662,18 @@ watch([() => route.params.version, () => route.query.version], () => {
                 <template #subtitle>
                   {{ new Date(activity.created_at).toLocaleString() }} · {{ activity.user_id }}<span v-if="activity.activity_data?.feedback || activity.activity_data?.answer"> · {{ String(activity.activity_data.feedback || activity.activity_data.answer) }}</span>
                 </template>
+                <div v-if="activityAttachments(activity).length" class="d-flex flex-wrap ga-2 py-2">
+                  <VBtn
+                    v-for="attachment in activityAttachments(activity)"
+                    :key="attachment.id"
+                    prepend-icon="mdi-paperclip"
+                    size="small"
+                    variant="tonal"
+                    :loading="downloadingAttachment === attachment.id"
+                    :disabled="Boolean(downloadingAttachment)"
+                    @click="downloadAttachment(activity, attachment)"
+                  >{{ attachment.name }}</VBtn>
+                </div>
                 <template #append>
                   <span v-if="activity.activity_data?.outcome" class="text-body-2 font-weight-medium">{{ String(activity.activity_data.outcome).replaceAll('_', ' ') }}{{ activity.activity_data.draft ? ' · Draft' : '' }}</span>
                   <span v-else-if="activity.activity_data?.new_status" class="text-body-2">{{ String(activity.activity_data.new_status).replaceAll('_', ' ') }}</span>
@@ -683,7 +704,7 @@ watch([() => route.params.version, () => route.query.version], () => {
       <VCard rounded="xl">
         <VCardTitle class="px-6 pt-6">Mark unit</VCardTitle>
         <VCardText class="px-6">
-          <VSelect v-model="unitMarkOutcome" :items="markingOutcomes" item-title="title" item-value="value" label="Assessment outcome" variant="outlined" />
+          <VSelect v-model="unitMarkOutcome" :items="unitMarkingOutcomes" item-title="title" item-value="value" label="Assessment outcome" variant="outlined" />
           <VTextarea v-model="unitMarkFeedback" auto-grow label="Trainer feedback" rows="4" variant="outlined" />
           <VCheckbox v-model="unitMarkDraft" density="compact" hide-details label="Save as draft" />
         </VCardText>
@@ -729,11 +750,6 @@ watch([() => route.params.version, () => route.query.version], () => {
 .component-card { overflow: hidden; }
 .component-marking, .activity-history { border-top: 1px solid #e7e9ef; }
 .component-card-content { display: grid; gap: 14px; }
-.component-field-label { margin-bottom: 5px; color: #667085; font-size: .75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-.component-value { margin: 0; color: #344054; font-size: .95rem; line-height: 1.7; white-space: pre-line; overflow-wrap: anywhere; }
-.component-value-list { padding: 0; }
-.component-value-list :deep(.v-list-item) { min-height: 32px; padding-inline: 0; }
-.component-value-list :deep(.v-list-item__prepend) { margin-inline-end: 4px; }
 .component-loading { display: flex; align-items: center; gap: 12px; padding: 24px; color: #667085; }
 .empty-components { color: #344054; }
 .workspace-empty { margin-top: 10vh; }

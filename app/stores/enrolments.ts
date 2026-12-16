@@ -103,12 +103,26 @@ export const useEnrolmentsStore = defineStore('enrolments', () => {
 
   function recordActivity(id: string, data: {
     activity_type: Extract<EnrolmentActivityType, 'view_course' | 'view_unit' | 'view_block' | 'answered' | 'completed'>
+    course_version?: number
     unit_id?: string
     block_id?: string
     component_id?: string
     activity_data?: Record<string, unknown>
-  }) {
-    return request(() => api<{ item: EnrolmentActivity }>(`/enrolments/${encodeURIComponent(id)}/activities`, { method: 'POST', body: data }).then(result => result.item), 'Unable to save activity.', `activity_${id}`)
+  }, files: File[] = []) {
+    const path = `/enrolments/${encodeURIComponent(id)}`
+    const form = files.length ? new FormData() : null
+    if (form) {
+      form.set('activity', JSON.stringify(data))
+      for (const file of files) form.append('files', file)
+    }
+    return request(() => api<{ item: EnrolmentActivity }>(`${path}/${form ? 'essay-answer' : 'activities'}`, {
+      method: 'POST', body: form || data,
+    }).then(result => result.item), 'Unable to save activity.', `activity_${id}`)
+  }
+
+  function downloadAnswerAttachment(id: string, activityId: string, attachmentId: string) {
+    const path = `/enrolments/${encodeURIComponent(id)}/activities/${encodeURIComponent(activityId)}/attachments/${encodeURIComponent(attachmentId)}`
+    return request(() => api<Blob>(path, { responseType: 'blob' }), 'Unable to download attachment.')
   }
 
   async function changeStatus(id: string, status: EnrolmentStatus) {
@@ -118,7 +132,7 @@ export const useEnrolmentsStore = defineStore('enrolments', () => {
     return updated
   }
 
-  function markComponent(id: string, data: { unit_id: string; block_id: string; component_id: string; outcome: 'competent' | 'not_yet_competent' | 'not_competent'; draft: boolean; feedback?: string }) {
+  function markComponent(id: string, data: Record<string, unknown> & { unit_id: string; block_id: string; component_id: string }) {
     return request(() => api(`/enrolments/${encodeURIComponent(id)}/mark-component`, { method: 'POST', body: data }), 'Unable to save component marking.', `mark_component_${id}`)
   }
 
@@ -134,5 +148,5 @@ export const useEnrolmentsStore = defineStore('enrolments', () => {
     enrolments.value = enrolments.value.filter(item => item.id !== id)
   }
 
-  return { enrolments, loading, actionLoading, error, search, newForm, editForm, create, updateTrainers, activities, recordActivity, changeStatus, markComponent, markUnit, remove }
+  return { enrolments, loading, actionLoading, error, search, newForm, editForm, create, updateTrainers, activities, recordActivity, downloadAnswerAttachment, changeStatus, markComponent, markUnit, remove }
 })

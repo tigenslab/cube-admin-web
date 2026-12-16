@@ -13,7 +13,7 @@ export const useUnitBlockComponentsStore = defineStore('unit-block-components', 
   }
 
   function editForm(courseId: string, unitId: string, blockId: string, id: string) {
-    return request(() => api<{ vjsf: ApiNewForm<Partial<Pick<UnitBlockComponent, 'type' | 'content'>>> }>(`${collection(courseId, unitId, blockId)}/${encodeURIComponent(id)}/edit`), 'Unable to load the component form.')
+    return request(() => api<{ vjsf: ApiNewForm<Pick<UnitBlockComponent, 'content'>> }>(`${collection(courseId, unitId, blockId)}/${encodeURIComponent(id)}/edit`), 'Unable to load the component form.')
   }
 
   function index(courseId: string, unitId: string, blockId: string) {
@@ -27,10 +27,10 @@ export const useUnitBlockComponentsStore = defineStore('unit-block-components', 
     }), 'Unable to create the component.')
   }
 
-  function update(courseId: string, unitId: string, blockId: string, id: string, data: Partial<Pick<UnitBlockComponent, 'type' | 'content'>>) {
+  function update(courseId: string, unitId: string, blockId: string, id: string, data: Partial<Pick<UnitBlockComponent, 'content'>>) {
     const path = collection(courseId, unitId, blockId)
     return request(() => api<{ item: UnitBlockComponent }>(`${path}/${encodeURIComponent(id)}`, {
-      method: 'PUT', body: data,
+      method: 'PUT', body: { content: data.content },
     }), 'Unable to update the component.')
   }
 
