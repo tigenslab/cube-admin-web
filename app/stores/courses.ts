@@ -59,7 +59,7 @@ export const useCoursesStore = defineStore('courses', () => {
   }
 
   async function version(id: string, version: number) {
-    return request(() => api<Record<string, any>>(`/courses/${encodeURIComponent(id)}/versions/${version}`), 'Unable to load the course version.')
+    return request(() => api<CourseOutlineSnapshot>(`/courses/${encodeURIComponent(id)}/versions/${version}`), 'Unable to load the course version.')
   }
 
   async function versionUnit(id: string, version: number, unitId: string) {

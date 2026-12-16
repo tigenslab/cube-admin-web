@@ -1,203 +1,200 @@
 <script setup lang="ts">
 import type { Course, CourseOutlineSnapshot } from '~/stores/courses'
-import type { CourseResourceItem } from '~/types/course-resources'
-import type { CatalogueCourseContent, CatalogueOutlineRow, CatalogueUnitSnapshot } from '~/stores/catalogue'
+import type { CatalogueOutlineRow, CatalogueUnitSnapshot } from '~/stores/catalogue'
+import type { EnrolmentCourseOutline } from '~/stores/enrolments'
 import CatalogueOutline from '~/components/CatalogueOutline.vue'
 
 const props = defineProps<{
   embedded?: boolean
   courseId?: string
   initialCourse?: Course
+  enrolmentOutline?: EnrolmentCourseOutline
   initialSnapshot?: CourseOutlineSnapshot | null
   enrolmentId?: string
   selectedVersion?: number | 'current' | null
 }>()
+
 const route = useRoute()
 const router = useRouter()
-const courseId = computed(() => props.courseId || String(route.params.id))
 const courses = useCoursesStore()
-const catalogueApi = useCatalogueStore()
+const catalogue = useCatalogueStore()
+const courseId = computed(() => props.courseId || String(route.params.id))
 const course = ref<Course | null>(null)
-const units = ref<CourseResourceItem[]>([])
-const outline = ref<CourseResourceItem[]>([])
+const outline = ref<{ rows: CatalogueOutlineRow[]; units: CatalogueUnitSnapshot[] } | null>(null)
+const selectedVersion = ref<number | null>(null)
 const search = ref('')
 const loading = ref(true)
 const error = ref('')
-const selectedVersion = ref<number | null>(typeof props.selectedVersion === 'number' ? props.selectedVersion : null)
+let loadRequest = 0
+
 const isCurrentView = computed(() => props.embedded ? props.selectedVersion === 'current' : route.query.current === 'true')
-const isCatalogueLinked = computed(() => Boolean(course.value?.catalogue_course_id))
 const isVersionView = computed(() => props.embedded
   ? typeof props.selectedVersion === 'number'
   : Boolean(course.value && course.value.status !== 'draft' && !isCurrentView.value))
-const canEditUnits = computed(() => props.embedded && props.selectedVersion === 'current' && course.value?.permissions?.update)
-const dashboardPath = computed(() => props.enrolmentId
-  ? `/enrolments/${encodeURIComponent(props.enrolmentId)}/dashboard`
-  : `/courses/${encodeURIComponent(courseId.value)}/${isCurrentView.value ? 'current' : selectedVersion.value || 'current'}/dashboard`)
+const versionOptions = computed(() => (course.value?.versions || [])
+  .map(({ version }) => ({ version, label: `Version ${version}` }))
+  .sort((a, b) => b.version - a.version))
+const versionSegment = computed(() => isCurrentView.value ? 'current' : selectedVersion.value || 'current')
+const enrolmentPath = computed(() => props.enrolmentId ? `/enrolments/${encodeURIComponent(props.enrolmentId)}` : '')
+const coursePath = computed(() => `/courses/${encodeURIComponent(courseId.value)}`)
+const dashboardPath = computed(() => enrolmentPath.value
+  ? `${enrolmentPath.value}/dashboard`
+  : `${coursePath.value}/${versionSegment.value}/dashboard`)
 
-const outlineTree = computed(() => {
-  const nodes = new Map<string, CatalogueOutlineRow>()
+function buildOutline(rows: CatalogueOutlineRow[]) {
+  const nodes = new Map<string, { row: CatalogueOutlineRow; parentId?: string }>()
+  function indexRows(entries: CatalogueOutlineRow[], groupId?: string) {
+    for (const row of entries) {
+      const type = row.unit_id || row.type === 'CourseUnit::Unit' ? 'U'
+        : row.type === 'CourseUnit::Group' ? 'G' : row.type
+      const parentId = row.ancestry == null ? groupId : row.ancestry.split('/').filter(Boolean).at(-1)
+      nodes.set(row.id, { row: { ...row, type, children: [] }, parentId })
+      if (row.children?.length) indexRows(row.children, type === 'G' ? row.id : parentId)
+    }
+  }
+  indexRows(rows)
+
   const roots: CatalogueOutlineRow[] = []
-  for (const row of outline.value) {
-    const isUnit = Boolean(row.unit_id) || row.type === 'CourseUnit::Unit'
-    nodes.set(row.id, {
-      ...row,
-      type: isUnit ? 'U' : row.type === 'CourseUnit::Group' ? 'G' : row.type,
-      children: [],
+  for (const { row, parentId } of nodes.values()) {
+    const parent = parentId && nodes.get(parentId)?.row
+    if (parent && parent.type === 'G') parent.children!.push(row)
+    else roots.push(row)
+  }
+  return roots
+}
+
+const visibleRows = computed(() => {
+  const rows = outline.value?.rows || []
+  const query = search.value.trim().toLowerCase()
+  if (!query) return rows
+
+  const unitsById = new Map(outline.value?.units.map(({ unit_id, unit }) => [unit_id, unit]))
+  function filterRows(entries: CatalogueOutlineRow[]): CatalogueOutlineRow[] {
+    return entries.flatMap(row => {
+      if (row.type === 'U') {
+        const unit = row.unit_id ? unitsById.get(row.unit_id) : undefined
+        const label = `${row.code || unit?.code || ''} ${row.title || unit?.title || ''}`
+        return label.toLowerCase().includes(query) ? [row] : []
+      }
+      const children = filterRows(row.children || [])
+      return children.length ? [{ ...row, children }] : []
     })
   }
-  for (const row of outline.value) {
-    const node = nodes.get(row.id)
-    if (!node) continue
-    const parentId = row.ancestry?.split('/').filter(Boolean).at(-1)
-    const parent = parentId ? nodes.get(parentId) : undefined
-    if (parent?.type === 'G') parent.children!.push(node)
-    else roots.push(node)
-  }
-  const query = search.value.trim().toLowerCase()
-  const filterRows = (rows: CatalogueOutlineRow[]): CatalogueOutlineRow[] => rows.flatMap((row) => {
-    if (row.type === 'U') {
-      const unit = units.value.find(item => item.id === row.unit_id)
-      return !query || `${row.code || unit?.code || ''} ${row.title || unit?.title || ''}`.toLowerCase().includes(query) ? [row] : []
-    }
-    const children = filterRows(row.children || [])
-    return !query || children.length ? [{ ...row, children }] : []
-  })
-  return filterRows(roots)
+  return filterRows(rows)
 })
-const outlineUnits = computed<CatalogueUnitSnapshot[]>(() => units.value.map((unit) => ({
-  unit_id: unit.id,
-  version: Number(unit.version || 0),
-  unit: { id: unit.id, code: unit.code, title: unit.title },
-  blocks: ((unit as CourseResourceItem & { blocks?: CatalogueUnitSnapshot['blocks'] }).blocks || []),
-})))
 
-function flattenSnapshotOutline(rows: Record<string, any>[], ancestry = '', result: CourseResourceItem[] = []) {
-  for (const row of rows) {
-    const rowAncestry = String(row.ancestry ?? ancestry)
-    const type = row.unit_id || row.type === 'CourseUnit::Unit' ? 'U' : row.type === 'CourseUnit::Group' ? 'G' : String(row.type)
-    result.push({ id: String(row.id), type, title: row.title, unit_id: row.unit_id, ancestry: rowAncestry, position: row.position })
-    const childAncestry = type === 'G' ? [rowAncestry, row.id].filter(Boolean).join('/') : rowAncestry
-    flattenSnapshotOutline(row.children || [], childAncestry, result)
-  }
-  return result
+function savedVersion(courseData: Course) {
+  const versions = courseData.versions || []
+  const requested = Number(route.query.version)
+  if (versions.some(({ version }) => version === requested)) return requested
+  if (versions.some(({ version }) => version === selectedVersion.value)) return selectedVersion.value
+  return Math.max(0, ...versions.map(({ version }) => version)) || courseData.published_version || null
 }
 
-function setSnapshot(snapshot: CatalogueCourseContent | Record<string, any>) {
-  course.value = { ...course.value, ...snapshot.course, id: courseId.value } as Course
-  units.value = (snapshot.units || []).map((reference: Record<string, any>) => ({
-    ...reference.unit,
-    version: reference.version,
-    blocks: reference.blocks || reference.unit?.blocks || [],
-  })).filter(Boolean)
-  outline.value = flattenSnapshotOutline(snapshot.course_units || [])
+async function replaceVersionQuery(version: number | null) {
+  const value = version ? String(version) : undefined
+  if (route.query.version === value) return
+  const query = { ...route.query }
+  if (value) query.version = value
+  else delete query.version
+  await router.replace({ query })
 }
 
-async function loadVersion(version: number) {
-  setSnapshot(await courses.version(courseId.value, version))
-}
-
-async function load() {
+async function load(requestedVersion?: number) {
+  if (requestedVersion && requestedVersion === selectedVersion.value && !error.value) return
+  const request = ++loadRequest
+  const id = courseId.value
+  const selection = props.selectedVersion
+  const version = typeof selection === 'number' ? selection : undefined
+  const suppliedCourse = props.initialCourse?.id === id ? props.initialCourse : undefined
   loading.value = true
   error.value = ''
   try {
-    const courseData = props.initialCourse?.id === courseId.value
-      ? props.initialCourse
-      : await courses.show(courseId.value, typeof props.selectedVersion !== 'number')
-    course.value = courseData
-    if (props.initialCourse === courseData && props.initialSnapshot && props.initialSnapshot.version === props.selectedVersion) {
-      setSnapshot(props.initialSnapshot)
-      selectedVersion.value = props.initialSnapshot.version
+    if (props.enrolmentOutline) {
+      const { course: enrolledCourse, outline: enrolledOutline, selection } = props.enrolmentOutline
+      course.value = enrolledCourse
+      selectedVersion.value = typeof selection === 'number' ? selection : null
+      outline.value = { rows: buildOutline(enrolledOutline.items), units: enrolledOutline.units }
       return
     }
-    if (courseData.catalogue_course_id) {
-      const catalogueSnapshot = await catalogueApi.course(
-        courseData.catalogue_course_id,
-        typeof props.selectedVersion === 'number' ? props.selectedVersion : undefined,
-      )
-      setSnapshot(catalogueSnapshot)
-      selectedVersion.value = catalogueSnapshot.version
-      return
+    const base = requestedVersion && course.value?.id === id ? course.value
+      : suppliedCourse ?? await courses.show(id, version === undefined)
+    if (request !== loadRequest) return
+    course.value = base
+
+    let snapshot: CourseOutlineSnapshot | undefined
+    if (requestedVersion) {
+      await replaceVersionQuery(requestedVersion)
+      if (request !== loadRequest) return
+      snapshot = base.catalogue_course_id ? await catalogue.course(base.catalogue_course_id, requestedVersion)
+        : await courses.version(id, requestedVersion)
+    } else if (suppliedCourse && props.initialSnapshot && props.initialSnapshot.version === selection) {
+      snapshot = props.initialSnapshot
+    } else if (base.catalogue_course_id) {
+      snapshot = await catalogue.course(base.catalogue_course_id, version)
+    } else if (props.embedded && version !== undefined) {
+      snapshot = await courses.version(id, version)
+    } else if (base.status !== 'draft' && !isCurrentView.value) {
+      const saved = props.embedded ? null : savedVersion(base)
+      if (!saved) throw new Error('No saved course version is available yet.')
+      await replaceVersionQuery(saved)
+      if (request !== loadRequest) return
+      snapshot = await courses.version(id, saved)
     }
-    if (props.embedded && typeof props.selectedVersion === 'number') {
-      selectedVersion.value = props.selectedVersion
-      await loadVersion(props.selectedVersion)
-      return
-    }
-    if (props.embedded && courseData.status !== 'draft' && !isCurrentView.value) {
-      selectedVersion.value = null
-      units.value = []
-      outline.value = []
-      error.value = 'No saved course version is available yet.'
-      return
-    }
-    if (!props.embedded && courseData.status !== 'draft' && !isCurrentView.value) {
-      const latest = [...(courseData.versions || [])].sort((a, b) => b.version - a.version)[0]?.version ?? courseData.published_version
-      const requestedVersion = Number(route.query.version)
-      selectedVersion.value = courseData.versions?.some(item => item.version === requestedVersion)
-        ? requestedVersion
-        : selectedVersion.value && courseData.versions?.some(item => item.version === selectedVersion.value)
-          ? selectedVersion.value
-          : latest || null
-      if (!selectedVersion.value) {
-        units.value = []
-        outline.value = []
-        error.value = 'No saved course version is available yet.'
-        return
+
+    if (request !== loadRequest) return
+    if (snapshot) {
+      course.value = { ...base, ...snapshot.course, id }
+      selectedVersion.value = snapshot.version
+      outline.value = {
+        rows: buildOutline(snapshot.course_units || []),
+        units: (snapshot.units || []).map(unit => ({
+          ...unit,
+          unit: unit.unit || {},
+          unit_id: unit.unit?.id || unit.unit_id,
+          blocks: unit.blocks || unit.unit?.blocks || [],
+        })),
       }
-      if (String(route.query.version || '') !== String(selectedVersion.value)) {
-        await router.replace({ query: { ...route.query, version: String(selectedVersion.value) } })
-      }
-      await loadVersion(selectedVersion.value)
       return
     }
+
+    await replaceVersionQuery(null)
+    const current = base.current_outline ? base : await courses.show(id, true)
+    if (request !== loadRequest) return
+    if (!current.current_outline) throw new Error('The course outline was not returned.')
+    course.value = current
     selectedVersion.value = null
-    if (route.query.version) {
-      const query = { ...route.query }
-      delete query.version
-      await router.replace({ query })
+    outline.value = {
+      rows: buildOutline(current.current_outline.items),
+      units: current.current_outline.units.map(unit => ({
+        unit_id: unit.id,
+        unit: { id: unit.id, code: unit.code, title: unit.title },
+        version: unit.version || 0,
+        blocks: unit.blocks || [],
+      })),
     }
-    const currentCourse = courseData.current_outline ? courseData : await courses.show(courseId.value, true)
-    course.value = currentCourse
-    if (!currentCourse.current_outline) throw new Error('The course outline was not returned.')
-    units.value = currentCourse.current_outline.units
-    outline.value = currentCourse.current_outline.items
   } catch (cause) {
+    if (request !== loadRequest) return
+    outline.value = null
     error.value = getApiErrorMessage(cause, 'Unable to load course units.')
   } finally {
-    loading.value = false
-  }
-}
-
-async function switchVersion(version: number | null) {
-  if (!version || version === selectedVersion.value) return
-  selectedVersion.value = version
-  await router.replace({ query: { ...route.query, version: String(version) } })
-  loading.value = true
-  error.value = ''
-  try {
-    await loadVersion(version)
-  } catch (cause) {
-    error.value = getApiErrorMessage(cause, 'Unable to load this course version.')
-  } finally {
-    loading.value = false
+    if (request === loadRequest) loading.value = false
   }
 }
 
 function unitViewPath(unitId: string) {
-  const version = isCurrentView.value ? 'current' : selectedVersion.value || 'current'
-  const mode = canEditUnits.value ? 'edit' : 'view'
-  if (props.enrolmentId) return `/enrolments/${encodeURIComponent(props.enrolmentId)}/courses/${encodeURIComponent(courseId.value)}/units/${encodeURIComponent(unitId)}/${mode}`
-  return `/courses/${encodeURIComponent(courseId.value)}/${version}/units/${encodeURIComponent(unitId)}/${mode}`
+  const mode = props.embedded && isCurrentView.value && course.value?.permissions?.update ? 'edit' : 'view'
+  const base = enrolmentPath.value ? enrolmentPath.value + coursePath.value : `${coursePath.value}/${versionSegment.value}`
+  return `${base}/units/${encodeURIComponent(unitId)}/${mode}`
 }
 
 function blockViewPath(unitId: string, blockId: string) {
-  return `${unitViewPath(unitId).replace(/\/$/, '')}/blocks/${encodeURIComponent(blockId)}`
+  return `${unitViewPath(unitId)}/blocks/${encodeURIComponent(blockId)}`
 }
 
-onMounted(load)
-watch(() => props.selectedVersion, (version, previousVersion) => {
-  if (props.embedded && version !== previousVersion) load()
-})
+onMounted(() => load())
+watch([courseId, () => props.selectedVersion, () => props.enrolmentOutline], () => load())
+onBeforeUnmount(() => { loadRequest++ })
 </script>
 
 <template>
@@ -207,7 +204,7 @@ watch(() => props.selectedVersion, (version, previousVersion) => {
   </div>
 
   <VAlert v-if="error" class="mb-4" color="error" variant="tonal">
-    {{ error }} <VBtn size="small" variant="text" @click="load">Retry</VBtn>
+    {{ error }} <VBtn size="small" variant="text" @click="load()">Retry</VBtn>
   </VAlert>
 
   <VCard rounded="xl" variant="flat">
@@ -215,28 +212,29 @@ watch(() => props.selectedVersion, (version, previousVersion) => {
       <VTextField v-model="search" class="unit-search" density="compact" hide-details placeholder="Search" prepend-inner-icon="mdi-magnify" rounded="lg" variant="solo" />
       <div class="d-flex align-center ga-3">
         <VSelect
-          v-if="!embedded && isVersionView && course?.versions?.length"
+          v-if="!embedded && isVersionView && versionOptions.length"
           :model-value="selectedVersion"
           class="version-select"
           density="compact"
           hide-details
           item-title="label"
           item-value="version"
-          :items="course.versions.slice().sort((a, b) => b.version - a.version).map(item => ({ ...item, label: `Version ${item.version}` }))"
+          :items="versionOptions"
           label="Course version"
           variant="outlined"
-          @update:model-value="switchVersion(Number($event))"
+          @update:model-value="load($event)"
         />
         <span class="text-body-2">{{ isCurrentView ? 'Current' : isVersionView ? `Version ${selectedVersion ?? '—'}` : 'View only' }}</span>
       </div>
     </div>
 
     <VProgressLinear v-if="loading" color="primary" indeterminate />
-    <div v-if="!loading && !error && !outlineTree.length" class="pa-8 text-center text-medium-emphasis">No units found.</div>
+    <div v-if="!loading && !error && !visibleRows.length" class="pa-8 text-center text-medium-emphasis">No units found.</div>
     <CatalogueOutline
-      v-else-if="!loading && outlineTree.length"
-      :rows="outlineTree"
-      :units="outlineUnits"
+      v-else-if="!loading && visibleRows.length"
+      :rows="visibleRows"
+      :units="outline?.units ?? []"
+      :progress="enrolmentOutline?.progress.units"
       :unit-path="unitViewPath"
       :block-path="blockViewPath"
       :show-block-titles="true"

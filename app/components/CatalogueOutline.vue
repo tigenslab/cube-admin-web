@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { CatalogueOutlineRow, CatalogueUnitSnapshot } from '~/stores/catalogue'
+import type { EnrolmentUnitProgress } from '~/stores/enrolments'
 import CatalogueBlockTitles from '~/components/CatalogueBlockTitles.vue'
 import { displayCourseUnitCode, displayCourseUnitTitle } from '~/utils/course-unit-display'
 
 defineOptions({ name: 'CatalogueOutline' })
-const props = withDefaults(defineProps<{ rows: CatalogueOutlineRow[]; units: CatalogueUnitSnapshot[]; unitPath?: (unitId: string) => string | undefined; blockPath?: (unitId: string, blockId: string) => string | undefined; showBlockTitles?: boolean }>(), {
+const props = withDefaults(defineProps<{ rows: CatalogueOutlineRow[]; units: CatalogueUnitSnapshot[]; progress?: Record<string, EnrolmentUnitProgress>; unitPath?: (unitId: string) => string | undefined; blockPath?: (unitId: string, blockId: string) => string | undefined; showBlockTitles?: boolean }>(), {
   showBlockTitles: true,
 })
 const unitSnapshots = computed(() => new Map(props.units.map(unit => [unit.unit_id, unit])))
@@ -31,6 +32,16 @@ function unitTitle(row: CatalogueOutlineRow) {
   const unit = unitSnapshots.value.get(row.unit_id || '')?.unit
   return displayCourseUnitTitle({ title: row.title || unit?.title })
 }
+function progressLabel(unitId: string) {
+  const unit = props.progress?.[unitId]
+  if (!unit) return ''
+  const { draft, published } = unit.marking
+  if (draft?.outcome) return `Draft · ${draft.outcome.replaceAll('_', ' ')}`
+  if (published?.outcome) return published.outcome.replaceAll('_', ' ')
+  if (unit.completed) return 'Completed'
+  if (unit.viewed || unit.viewed_block_ids.length || unit.answered_component_ids.length) return 'In progress'
+  return 'Not started'
+}
 </script>
 
 <template>
@@ -43,6 +54,9 @@ function unitTitle(row: CatalogueOutlineRow) {
           <span>{{ isUnit(row) ? unitTitle(row) : row.title }}</span>
           <VChip v-if="isUnit(row)" class="ml-2" size="x-small" variant="tonal">
             {{ unitSnapshots.get(row.unit_id || '')?.blocks.length || 0 }} blocks
+          </VChip>
+          <VChip v-if="row.unit_id && progress?.[row.unit_id]" class="text-capitalize" size="x-small" variant="tonal">
+            {{ progressLabel(row.unit_id) }}
           </VChip>
         </div>
         <template #actions="{ expanded }">
@@ -73,7 +87,7 @@ function unitTitle(row: CatalogueOutlineRow) {
             <div v-else class="text-body-2 text-medium-emphasis">No blocks in this unit.</div>
           </template>
         </template>
-        <CatalogueOutline v-else-if="row.children?.length" :rows="row.children" :units="units" :unit-path="unitPath" :block-path="blockPath" :show-block-titles="showBlockTitles">
+        <CatalogueOutline v-else-if="row.children?.length" :rows="row.children" :units="units" :progress="progress" :unit-path="unitPath" :block-path="blockPath" :show-block-titles="showBlockTitles">
           <template #actions="slotProps"><slot name="actions" v-bind="slotProps" /></template>
         </CatalogueOutline>
       </VExpansionPanelText>

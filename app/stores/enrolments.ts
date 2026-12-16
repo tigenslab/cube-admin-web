@@ -1,5 +1,7 @@
 import { defineStore } from 'pinia'
 import type { ApiFormSchema, ApiNewForm } from '~/types/api-form'
+import type { Course } from '~/stores/courses'
+import type { CatalogueOutlineRow, CatalogueUnitSnapshot } from '~/stores/catalogue'
 import { useApiActions } from '~/composables/useApiActions'
 
 export interface EnrolmentPerson {
@@ -63,6 +65,28 @@ export interface UnitMarkForm {
   model: { outcome: 'competent' | 'not_yet_competent' | 'not_competent'; draft: boolean; feedback?: string }
 }
 
+interface MarkingStatus {
+  published?: { outcome: string; feedback?: string; marked_at: string }
+  draft?: { outcome: string; feedback?: string; marked_at: string }
+}
+
+export interface EnrolmentUnitProgress {
+  viewed: boolean
+  completed: boolean
+  viewed_block_ids: string[]
+  answered_component_ids: string[]
+  marking: MarkingStatus
+  component_marking: Record<string, MarkingStatus>
+}
+
+export interface EnrolmentCourseOutline {
+  enrolment: Enrolment
+  course: Course
+  selection: number | 'current'
+  outline: { items: CatalogueOutlineRow[]; units: CatalogueUnitSnapshot[] }
+  progress: { total_units: number; completed_units: number; marked_units: number; units: Record<string, EnrolmentUnitProgress> }
+}
+
 function normalizeTrainerIds(value: unknown): string[] {
   const ids = Array.isArray(value) ? value : value == null || value === '' ? [] : [value]
   return [...new Set(ids.map(String).filter(Boolean))]
@@ -75,6 +99,10 @@ export const useEnrolmentsStore = defineStore('enrolments', () => {
   async function search() {
     enrolments.value = await request(() => api<Enrolment[]>('/enrolments', { method: 'POST', body: {} }), 'Unable to load enrolments.')
     return enrolments.value
+  }
+
+  function outline(id: string) {
+    return request(() => api<EnrolmentCourseOutline>(`/enrolments/${encodeURIComponent(id)}/outline`), 'Unable to load this enrolment outline.')
   }
 
   async function newForm(courseId?: string) {
@@ -158,5 +186,5 @@ export const useEnrolmentsStore = defineStore('enrolments', () => {
     enrolments.value = enrolments.value.filter(item => item.id !== id)
   }
 
-  return { enrolments, loading, actionLoading, error, search, newForm, editForm, create, updateTrainers, activities, recordActivity, downloadAnswerAttachment, changeStatus, markComponent, unitMarkForm, markUnit, remove }
+  return { enrolments, loading, actionLoading, error, search, outline, newForm, editForm, create, updateTrainers, activities, recordActivity, downloadAnswerAttachment, changeStatus, markComponent, unitMarkForm, markUnit, remove }
 })

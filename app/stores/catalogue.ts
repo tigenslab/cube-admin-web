@@ -20,7 +20,7 @@ export interface CataloguePackage extends CoursePackage {
 export interface CatalogueUnitSnapshot {
   unit_id: string
   version: number
-  unit: { id?: string; code?: string; title?: string }
+  unit: { id?: string; code?: string; title?: string; blocks?: CatalogueBlockTitle[] }
   blocks: CatalogueBlockTitle[]
 }
 

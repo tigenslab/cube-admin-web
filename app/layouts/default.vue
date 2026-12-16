@@ -27,14 +27,14 @@ const primaryNavigation = computed(() => session.navigation)
     </div>
 
     <template #append>
-      <div class="pa-4">
+      <!-- <div class="pa-4">
         <VSheet class="upgrade-card pa-4" color="primary" rounded="xl">
           <VIcon icon="mdi-rocket-launch-outline" />
           <div class="text-subtitle-2 font-weight-bold mt-3">Need more space?</div>
           <div class="text-caption mt-1">Unlock advanced controls for your team.</div>
           <VBtn class="mt-4" color="white" size="small" variant="flat">View plans</VBtn>
         </VSheet>
-      </div>
+      </div> -->
     </template>
   </VNavigationDrawer>
 
