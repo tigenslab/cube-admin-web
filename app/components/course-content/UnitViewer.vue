@@ -43,10 +43,7 @@ const answerFiles = ref<Record<string, File[]>>({})
 const answerSaving = ref<Record<string, boolean>>({})
 const downloadingAttachment = ref('')
 const unitMarkDialog = ref(false)
-const unitMarkForm = ref<UnitMarkForm | null>(null)
-const unitMarkLoading = ref(false)
-const unitMarkError = ref('')
-const markingUnit = ref(false)
+const unitMarkForm = shallowRef<{ id: string; vjsf: UnitMarkForm } | null>(null)
 const componentMarkFields = ref<Record<string, Record<string, unknown>>>({})
 const componentMarkSaving = ref<Record<string, boolean>>({})
 const isLearner = computed(() => String(session.currentRole || '').toLowerCase() === 'learner')
@@ -207,39 +204,30 @@ async function markComponent(component: UnitBlockComponent) {
   }
 }
 
-async function openUnitMarkForm() {
-  if (!activeEnrolment.value || !canMark.value) return
-  unitMarkDialog.value = true
-  if (unitMarkForm.value || unitMarkLoading.value) return
-  unitMarkError.value = ''
-  unitMarkLoading.value = true
-  try {
-    const { vjsf } = await enrolmentsApi.unitMarkForm(activeEnrolment.value.id)
-    unitMarkForm.value = vjsf
-  } catch (cause) {
-    unitMarkError.value = getApiErrorMessage(cause, 'Unable to load the unit marking form.')
-  } finally {
-    unitMarkLoading.value = false
+async function loadUnitMarkForm() {
+  const id = activeEnrolment.value?.id
+  if (!id || !canMark.value) throw new Error('Unit marking is unavailable.')
+  if (unitMarkForm.value?.id === id) return unitMarkForm.value
+  const { vjsf } = await enrolmentsApi.unitMarkForm(id)
+  return unitMarkForm.value = { id, vjsf }
+}
+
+async function markUnit(model: UnitMarkForm['model']) {
+  const enrolment = activeEnrolment.value
+  if (!enrolment || !canMark.value) throw new Error('Unit marking is unavailable.')
+  const result = await enrolmentsApi.markUnit(enrolment.id, { ...model, unit_id: unitId })
+  enrolment.status = result.status
+  if (unitMarkForm.value?.id === enrolment.id) {
+    unitMarkForm.value = { id: enrolment.id, vjsf: { ...unitMarkForm.value.vjsf, model } }
   }
 }
 
-async function markUnit() {
-  if (!activeEnrolment.value || !canMark.value || !unitMarkForm.value?.model.outcome) return
-  markingUnit.value = true
-  unitMarkError.value = ''
+async function refreshUnitActivity() {
+  if (!activeEnrolment.value) return
   try {
-    const result = await enrolmentsApi.markUnit(activeEnrolment.value.id, {
-      ...unitMarkForm.value.model, unit_id: unitId,
-    })
-    activeEnrolment.value.status = result.status
-    unitMarkDialog.value = false
     activityHistory.value = await enrolmentsApi.activities(activeEnrolment.value.id, { unit_id: unitId })
   } catch (cause) {
-    const message = getApiErrorMessage(cause, 'Unable to save unit marking.')
-    if (unitMarkDialog.value) unitMarkError.value = message
-    else activityError.value = message
-  } finally {
-    markingUnit.value = false
+    activityError.value = getApiErrorMessage(cause, 'Unable to load unit activity.')
   }
 }
 
@@ -599,7 +587,7 @@ watch([() => route.params.version, () => route.query.version], () => {
           <VChip v-if="activeEnrolment" size="small" variant="tonal">{{ (activeEnrolment.status || 'new').replaceAll('_', ' ') }}</VChip>
           <VBtn v-if="canAnswer" color="primary" prepend-icon="mdi-send-outline" variant="flat" @click="submitUnit">Submit unit</VBtn>
           <VBtn v-if="canRetry" color="primary" prepend-icon="mdi-refresh" variant="flat" @click="startAnotherAttempt">Start another attempt</VBtn>
-          <VBtn v-if="canMark" prepend-icon="mdi-clipboard-check-outline" variant="outlined" @click="openUnitMarkForm">Mark unit</VBtn>
+          <VBtn v-if="canMark" prepend-icon="mdi-clipboard-check-outline" variant="outlined" @click="unitMarkDialog = true">Mark unit</VBtn>
         </div>
         <template v-if="activeBlock">
           <div class="workspace-heading">
@@ -656,12 +644,17 @@ watch([() => route.params.version, () => route.query.version], () => {
                   />
                   <div v-if="canAnswer && component.activity_forms?.submission_component && (!isMultipleChoice(component) || multipleChoiceField(component))" class="mt-5">
                     <FormsVjsfForm v-if="!isMultipleChoice(component) && component.type !== 'A:ESS'" v-model="answerDrafts[component.id]" :schema="component.activity_forms.submission_component" />
-                    <VBtn color="primary" :disabled="!canSaveAnswer(component)" :loading="answerSaving[component.id]" @click="saveAnswer(component)">Save answer</VBtn>
+                    <ButtonsBase color="primary" :disabled="!canSaveAnswer(component)" :loading="answerSaving[component.id]" @click="saveAnswer(component)">Save answer</ButtonsBase>
                   </div>
                   <div v-if="canMark && component.activity_forms?.grading_component" class="component-marking mt-5">
                     <div class="text-subtitle-2 mb-3">Trainer marking</div>
-                    <FormsVjsfForm v-model="componentMarkFields[component.id]" :schema="component.activity_forms.grading_component" />
-                    <VBtn color="primary" :loading="componentMarkSaving[component.id]" @click="markComponent(component)">Save marking</VBtn>
+                    <FormsVjsfInlineForm
+                      v-model="componentMarkFields[component.id]"
+                      :schema="component.activity_forms.grading_component"
+                      :save-form="() => markComponent(component)"
+                      :busy="componentMarkSaving[component.id]"
+                      save-label="Save marking"
+                    />
                   </div>
                 </VCardText>
               </VCard>
@@ -712,21 +705,17 @@ watch([() => route.params.version, () => route.query.version], () => {
       </section>
     </main>
     </div>
-    <VDialog v-model="unitMarkDialog" max-width="560">
-      <VCard rounded="xl">
-        <VCardTitle class="px-6 pt-6">Mark unit</VCardTitle>
-        <VCardText class="px-6">
-          <VAlert v-if="unitMarkError" class="mb-4" color="error" variant="tonal">{{ unitMarkError }}</VAlert>
-          <VProgressLinear v-if="unitMarkLoading" color="primary" indeterminate />
-          <FormsVjsfForm v-if="unitMarkForm" v-model="unitMarkForm.model" :schema="unitMarkForm.schema" />
-        </VCardText>
-        <VCardActions class="px-6 pb-6">
-          <VSpacer />
-          <VBtn variant="text" @click="unitMarkDialog = false">Cancel</VBtn>
-          <VBtn color="primary" :disabled="!unitMarkForm?.model.outcome" :loading="markingUnit" @click="markUnit">Save marking</VBtn>
-        </VCardActions>
-      </VCard>
-    </VDialog>
+    <FormsVjsfFormDialog
+      v-model="unitMarkDialog"
+      :load-key="activeEnrolment?.id ?? null"
+      :load-form="loadUnitMarkForm"
+      :save-form="markUnit"
+      :can-submit="model => Boolean(model.outcome)"
+      title="Mark unit"
+      save-label="Save marking"
+      max-width="560"
+      @saved="refreshUnitActivity"
+    />
     <template #footer>
       <VAlert v-if="error" class="footer-error" color="error" density="compact" variant="tonal">{{ error }}</VAlert>
     </template>

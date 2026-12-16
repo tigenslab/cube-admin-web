@@ -21,9 +21,14 @@ function setPassword() {
     </VAlert>
 
     <VAlert v-if="formError" class="mt-6" color="error" variant="tonal">Unable to load the password form.</VAlert>
-    <VForm class="mt-8" @submit.prevent="setPassword">
-      <FormsVjsfForm v-if="forms?.newPassword" v-model="form" :schema="forms.newPassword" />
-      <VBtn :disabled="!forms?.newPassword" block class="mt-4" color="primary" size="large" type="submit">Set password</VBtn>
-    </VForm>
+    <FormsVjsfInlineForm
+      v-model="form"
+      class="mt-8"
+      :schema="forms?.newPassword"
+      :save-form="setPassword"
+      :can-submit="model => Boolean(model.password && model.password_confirmation)"
+      save-label="Set password"
+      block-action
+    />
   </div>
 </template>

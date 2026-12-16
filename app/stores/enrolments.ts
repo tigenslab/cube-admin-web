@@ -85,8 +85,8 @@ export const useEnrolmentsStore = defineStore('enrolments', () => {
     return request(() => api<{ vjsf: EnrolmentForm }>(`/enrolments/${id}/edit`), 'Unable to load trainer assignments.', `edit_${id}`)
   }
 
-  async function create(data: Pick<Enrolment, 'course_id' | 'learner_id' | 'trainer_ids'>) {
-    const body = { ...data, trainer_ids: normalizeTrainerIds(data.trainer_ids), status: 'new' as const }
+  async function create({ course_id, learner_id, trainer_ids }: Pick<EnrolmentForm['model'], 'course_id' | 'learner_id' | 'trainer_ids'>) {
+    const body = { course_id, learner_id, trainer_ids: normalizeTrainerIds(trainer_ids), status: 'new' as const }
     return request(() => api<Enrolment>('/enrolments/create', { method: 'POST', body }), 'Unable to enrol the learner.', 'create')
   }
 
@@ -154,7 +154,7 @@ export const useEnrolmentsStore = defineStore('enrolments', () => {
   }
 
   async function remove(id: string) {
-    await request(() => api(`/enrolments/delete/${id}`, { method: 'DELETE' }), 'Unable to remove the enrolment.', `delete_${id}`)
+    await request(() => api(`/enrolments/delete/${id}`, { method: 'DELETE' }), 'Unable to remove the enrolment.', `destroy_${id}`)
     enrolments.value = enrolments.value.filter(item => item.id !== id)
   }
 

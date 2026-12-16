@@ -62,15 +62,27 @@ async function resetPassword() {
       Your password has been reset. You can now sign in.
     </VAlert>
 
-    <VForm v-if="!codeSent" class="mt-8" @submit.prevent="submit">
-      <FormsVjsfForm v-if="forms?.forgot" v-model="requestForm" :schema="forms.forgot" />
-      <VBtn :disabled="!forms?.forgot || !requestForm.username" :loading="loading" block class="mt-4" color="primary" size="large" type="submit">Send reset instructions</VBtn>
-    </VForm>
-
-    <VForm v-else-if="!completed" class="mt-8" @submit.prevent="resetPassword">
-      <FormsVjsfForm v-if="forms?.reset" v-model="resetForm" :schema="forms.reset" />
-
-      <VBtn :disabled="!forms?.reset || !resetForm.confirmation_code || !resetForm.password || !resetForm.password_confirmation" :loading="loading" block class="mt-4" color="primary" size="large" type="submit">Reset password</VBtn>
-    </VForm>
+    <FormsVjsfInlineForm
+      v-if="!codeSent"
+      v-model="requestForm"
+      class="mt-8"
+      :schema="forms?.forgot"
+      :save-form="submit"
+      :can-submit="model => Boolean(model.username)"
+      :busy="loading"
+      save-label="Send reset instructions"
+      block-action
+    />
+    <FormsVjsfInlineForm
+      v-else-if="!completed"
+      v-model="resetForm"
+      class="mt-8"
+      :schema="forms?.reset"
+      :save-form="resetPassword"
+      :can-submit="model => Boolean(model.confirmation_code && model.password && model.password_confirmation)"
+      :busy="loading"
+      save-label="Reset password"
+      block-action
+    />
   </div>
 </template>

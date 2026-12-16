@@ -1,99 +1,64 @@
-<script setup lang="ts">
-import type { ApiFormSchema } from '~/types/api-form'
+<script setup lang="ts" generic="Model extends Record<string, any> = Record<string, any>">
+import type { ApiFormSchema, ApiNewForm } from '~/types/api-form'
 
-interface VjsfPayload {
-  schema: ApiFormSchema
-  model: any
-}
-
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   modelValue: boolean
   title: string
-  loadKey: string | number | null
-  loadForm: () => Promise<{ vjsf: VjsfPayload }>
-  saveForm: (model: any) => Promise<unknown>
-}>()
+  loadKey?: string | number | null
+  loadForm?: () => Promise<{ vjsf: ApiNewForm<Model> }>
+  saveForm: (model: Model) => unknown
+  schema?: ApiFormSchema | null
+  canSubmit?: (model: Model, schema: ApiFormSchema) => boolean
+  validateOnSubmit?: boolean
+  loading?: boolean
+  busy?: boolean
+  error?: string | null
+  saveLabel?: string
+  maxWidth?: string | number
+  keepOpen?: boolean
+}>(), { maxWidth: 640, saveLabel: 'Save changes', validateOnSubmit: true })
 
-const api = useApi()
-const config = useRuntimeConfig()
-const appOrigin = useRequestURL().origin
-const vjsfOptions = {
-  fetchBaseURL: config.public.apiBase,
-  fetch: (url: string, options: RequestInit) => {
-    const requestUrl = new URL(url)
-    const apiUrl = requestUrl.origin === appOrigin
-      ? `${requestUrl.pathname}${requestUrl.search}`
-      : url
-    return api(apiUrl, options)
-  },
+const draft = defineModel<Model>('draft')
+const emit = defineEmits<{ 'update:modelValue': [value: boolean]; saved: [result: unknown] }>()
+const inlineForm = ref<{ saving: boolean } | null>(null)
+const saving = computed(() => Boolean(props.busy || inlineForm.value?.saving))
+
+function close() {
+  if (!saving.value) emit('update:modelValue', false)
 }
 
-const emit = defineEmits<{
-  'update:modelValue': [value: boolean]
-  saved: [value: unknown]
-}>()
-
-const form = ref<VjsfPayload | null>(null)
-const loading = ref(false)
-const saving = ref(false)
-const error = ref('')
-let requestVersion = 0
-
-watch(() => [props.modelValue, props.loadKey] as const, async ([opened, loadKey]) => {
-  const currentRequest = ++requestVersion
-  error.value = ''
-
-  if (!opened || loadKey === null) {
-    form.value = null
-    loading.value = false
-    return
-  }
-
-  form.value = null
-  loading.value = true
-  try {
-    const response = await props.loadForm()
-    if (currentRequest === requestVersion) {
-      form.value = response.vjsf
-    }
-  } catch (cause) {
-    if (currentRequest === requestVersion) error.value = getApiErrorMessage(cause, 'Unable to load form.')
-  } finally {
-    if (currentRequest === requestVersion) loading.value = false
-  }
-}, { immediate: true })
-
-async function submit() {
-  if (!form.value || saving.value) return
-  saving.value = true
-  error.value = ''
-  try {
-    const saved = await props.saveForm(form.value.model)
-    emit('saved', saved)
-    emit('update:modelValue', false)
-  } catch (cause) {
-    error.value = getApiErrorMessage(cause, 'Unable to save changes.')
-  } finally {
-    saving.value = false
-  }
+function saved(result: unknown) {
+  emit('saved', result)
+  if (!props.keepOpen) emit('update:modelValue', false)
 }
-
 </script>
 
 <template>
-  <VDialog :model-value="modelValue" max-width="640" @update:model-value="emit('update:modelValue', $event)">
+  <VDialog :model-value="modelValue" :max-width="maxWidth" :persistent="saving" @update:model-value="!$event && close()">
     <VCard rounded="xl">
       <VCardTitle class="pa-6 pb-2">{{ title }}</VCardTitle>
       <VCardText class="pa-6 pt-2">
-        <VProgressLinear v-if="loading" class="mb-4" color="primary" indeterminate />
-        <VAlert v-if="error" class="mb-4" color="error" density="compact" variant="tonal">{{ error }}</VAlert>
-        <VForm v-if="form" @submit.prevent="submit">
-          <FormsVjsfForm v-if="form" :key="loadKey ?? ''" v-model="form.model" :options="vjsfOptions" :schema="form.schema" />
-          <div class="d-flex justify-end ga-3 mt-4">
-            <VBtn :disabled="saving" variant="text" @click="emit('update:modelValue', false)">Cancel</VBtn>
-            <VBtn color="primary" :loading="saving" type="button" @click="submit">Save changes</VBtn>
-          </div>
-        </VForm>
+        <FormsVjsfInlineForm
+          v-if="modelValue"
+          ref="inlineForm"
+          v-model="draft"
+          :schema="schema"
+          :load-form="loadForm"
+          :load-key="loadKey"
+          :save-form="saveForm"
+          :save-label="saveLabel"
+          :can-submit="canSubmit"
+          :validate-on-submit="validateOnSubmit"
+          :loading="loading"
+          :busy="busy"
+          :error="error"
+          cancel-label="Cancel"
+          @cancel="close"
+          @saved="saved"
+        >
+          <template #before-fields="fields"><slot name="before-fields" v-bind="fields" /></template>
+          <template #after-fields="fields"><slot name="after-fields" v-bind="fields" /></template>
+        </FormsVjsfInlineForm>
       </VCardText>
     </VCard>
   </VDialog>

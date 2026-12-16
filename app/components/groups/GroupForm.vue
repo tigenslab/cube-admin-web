@@ -16,7 +16,6 @@ const schema = ref<ApiFormSchema | null>(null)
 const schemaType = ref<GroupType>()
 const loadingOptions = ref(true)
 const optionsError = ref('')
-const validationError = ref('')
 let formRequest = 0
 
 async function loadSchema(type?: GroupType, initialize = false) {
@@ -52,11 +51,7 @@ watch(() => form.value.type, type => {
 
 function submit() {
   if (!schema.value || loadingOptions.value || optionsError.value || props.loading) return
-  validationError.value = ''
-  if (!form.value.title?.trim()) {
-    validationError.value = 'Enter a group title.'
-    return
-  }
+  if (!form.value.title?.trim()) throw new Error('Enter a group title.')
   emit('submit', {
     title: form.value.title.trim(),
     description: (form.value.description || '').trim(),
@@ -67,13 +62,16 @@ function submit() {
 </script>
 
 <template>
-  <VForm @submit.prevent="submit">
-    <VAlert v-if="validationError" class="mb-4" color="error" variant="tonal">{{ validationError }}</VAlert>
-    <VAlert v-if="optionsError" class="mb-4" color="error" variant="tonal">{{ optionsError }}</VAlert>
-    <FormsVjsfForm v-if="schema" v-model="form" :schema="schema" />
-    <div class="d-flex justify-end ga-2 mt-4">
-      <VBtn variant="text" @click="emit('cancel')">Cancel</VBtn>
-      <VBtn color="primary" :loading="loading" :disabled="!schema || loading || loadingOptions || Boolean(optionsError)" type="submit">{{ submitLabel }}</VBtn>
-    </div>
-  </VForm>
+  <FormsVjsfInlineForm
+    v-model="form"
+    :schema="schema"
+    :save-form="submit"
+    :can-submit="() => !optionsError"
+    :error="optionsError"
+    :loading="loadingOptions"
+    :busy="loading"
+    :save-label="submitLabel"
+    cancel-label="Cancel"
+    @cancel="emit('cancel')"
+  />
 </template>

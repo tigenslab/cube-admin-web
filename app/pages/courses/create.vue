@@ -11,7 +11,6 @@ const packageSelectionSchema = ref<ApiFormSchema | null>(null)
 const formPackageId = ref('')
 const packageType = ref<string>()
 const form = ref<{ package_id: string; title: string; code: string; level?: number }>({ package_id: '', title: '', code: '' })
-const submitting = ref(false)
 const error = ref<string | null>(null)
 
 const packageOptions = computed(() => packageSelectionSchema.value?.properties?.package_id?.oneOf || [])
@@ -76,19 +75,12 @@ async function submit() {
     return
   }
 
-  submitting.value = true
   error.value = null
-  try {
-    await coursesStore.create({
-      package_id: packageId,
-      ...(packageType.value.startsWith('SCH:') ? { level } : { title, code }),
-    })
-    await router.push(`/packages/${encodeURIComponent(packageId)}`)
-  } catch (cause) {
-    error.value = getApiErrorMessage(cause, 'Unable to create course.')
-  } finally {
-    submitting.value = false
-  }
+  await coursesStore.create({
+    package_id: packageId,
+    ...(packageType.value.startsWith('SCH:') ? { level } : { title, code }),
+  })
+  await router.push(`/packages/${encodeURIComponent(packageId)}`)
 }
 </script>
 
@@ -106,15 +98,21 @@ async function submit() {
       <template #title>Course details</template>
     </VCardItem>
     <VCardText class="pa-6">
-      <VAlert v-if="error" class="mb-5" color="error" density="compact" variant="tonal">{{ error }}</VAlert>
-      <VAlert v-else-if="packageSelectionSchema && !packageOptions.length" class="mb-5" type="info" variant="tonal">No packages are available for this course.</VAlert>
-      <VForm @submit.prevent="submit">
-        <FormsVjsfForm v-if="formSchema" v-model="form" :schema="formSchema" />
-        <div class="d-flex justify-end ga-3">
-          <VBtn to="/courses" variant="text">Cancel</VBtn>
-          <VBtn color="primary" :disabled="packagesLoading || formLoading || !packageType" :loading="submitting || formLoading" type="submit">Create course</VBtn>
-        </div>
-      </VForm>
+      <FormsVjsfInlineForm
+        v-model="form"
+        :schema="formSchema"
+        :loading="packagesLoading || formLoading"
+        :error="error"
+        :can-submit="model => Boolean(packageType && formPackageId === model.package_id)"
+        :save-form="submit"
+        save-label="Create course"
+        cancel-label="Cancel"
+        @cancel="router.push('/courses')"
+      >
+        <template #before-fields>
+          <VAlert v-if="!error && packageSelectionSchema && !packageOptions.length" class="mb-5" type="info" variant="tonal">No packages are available for this course.</VAlert>
+        </template>
+      </FormsVjsfInlineForm>
     </VCardText>
   </VCard>
 </template>

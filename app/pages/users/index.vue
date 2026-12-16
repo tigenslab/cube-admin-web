@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import type { User, UpdateUserInput } from '~/stores/users'
 
 type UserStatus = 'Active' | 'Invited' | 'Suspended'
 
@@ -9,43 +8,11 @@ const { users, loading, error } = storeToRefs(usersStore)
 const search = ref('')
 const activeTab = ref('users')
 const status = ref<'All' | UserStatus>('All')
-const deletingUserId = ref<string | number | null>(null)
-const editingUser = ref<User | null>(null)
-const editDialog = ref(false)
-
 onMounted(() => {
   usersStore.index().catch(() => {
     // The store exposes request failures through error.
   })
 })
-
-async function deleteUser(user: User) {
-  if (!user.id || !window.confirm(`Delete ${user.name || user.username || 'this user'}?`)) return
-
-  deletingUserId.value = user.id
-  try {
-    await usersStore.destroy(user.id)
-  } catch {
-    // The store exposes request failures through error.
-  } finally {
-    deletingUserId.value = null
-  }
-}
-
-function openEditUser(user: User) {
-  editingUser.value = user
-  editDialog.value = true
-}
-
-async function loadUserEditForm() {
-  if (!editingUser.value) throw new Error('No user selected.')
-  return usersStore.editForm(editingUser.value.id)
-}
-
-async function saveUserEditForm(model: Record<string, any>) {
-  if (!editingUser.value) throw new Error('No user selected.')
-  return usersStore.update(editingUser.value.id, model as UpdateUserInput)
-}
 
 const displayUsers = computed(() => users.value.map((user) => {
   const name = user.name || [user.first_name, user.last_name].filter(Boolean).join(' ') || user.username || 'Unnamed user'
@@ -95,7 +62,7 @@ const statusColor: Record<UserStatus, string> = {
       <h1 class="text-h4 font-weight-bold mt-1">{{ activeTab === 'groups' ? 'User groups' : 'Users' }}</h1>
       <p class="text-body-1 text-medium-emphasis mt-2">{{ activeTab === 'groups' ? 'Organise users into groups.' : 'Manage access, roles, and invitations for your team.' }}</p>
     </div>
-    <VBtn v-if="activeTab === 'users'" color="primary" prepend-icon="mdi-account-plus" to="/users/create">Invite user</VBtn>
+    <ButtonsBase v-if="activeTab === 'users'" :store="usersStore" action="new" :dialog-params="{ title: 'Invite user', saveLabel: 'Invite user' }" color="primary" prepend-icon="mdi-account-plus" variant="flat" tooltip-disabled>Invite user</ButtonsBase>
   </section>
 
   <VTabs v-model="activeTab" class="mb-6" color="primary">
@@ -197,8 +164,8 @@ const statusColor: Record<UserStatus, string> = {
             <td><VChip :color="statusColor[user.status]" size="small" variant="tonal">{{ user.status }}</VChip></td>
             <td class="d-none d-md-table-cell text-medium-emphasis">{{ user.lastActive }}</td>
             <td>
-              <VBtn v-if="user.permissions?.update" aria-label="Edit user" icon="mdi-pencil-outline" size="small" variant="text" @click="openEditUser(user)" />
-              <VBtn v-if="user.permissions?.delete" :loading="deletingUserId === user.id" aria-label="Delete user" color="error" icon="mdi-delete-outline" size="small" variant="text" @click="deleteUser(user)" />
+              <ButtonsBase v-if="user.permissions?.update" :store="usersStore" action="edit" :params="{ id: user.id }" :dialog-params="{ title: `Edit ${user.name}` }" aria-label="Edit user" btn-icon="mdi-pencil-outline" mode="icon" size="small" />
+              <ButtonsBase v-if="user.permissions?.delete" :store="usersStore" action="destroy" :params="{ id: user.id }" :dialog-params="{ title: 'Delete user', message: `Delete ${user.name}?` }" aria-label="Delete user" color="error" btn-icon="mdi-delete-outline" mode="icon" size="small" />
             </td>
           </tr>
         </tbody>
@@ -217,13 +184,7 @@ const statusColor: Record<UserStatus, string> = {
     </VWindowItem>
   </VWindow>
 
-  <FormsVjsfFormDialog
-    v-model="editDialog"
-    :load-form="loadUserEditForm"
-    :load-key="editingUser?.id ?? null"
-    :save-form="saveUserEditForm"
-    :title="`Edit ${editingUser?.name || editingUser?.email || 'user'}`"
-  />
+
 </template>
 
 <style scoped>

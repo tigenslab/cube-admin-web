@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useBaseButton, type BaseButtonAction, type BaseButtonVariant } from '~/composables/useBaseButton'
+import { useBaseButton, type BaseButtonAction, type BaseButtonProps, type BaseButtonVariant } from '~/composables/useBaseButton'
 
 defineOptions({ inheritAttrs: false })
 
@@ -9,7 +9,7 @@ const props = withDefaults(defineProps<{
   storeAction?: string
   submitAction?: string
   params?: Record<string, unknown>
-  dialogParams?: Record<string, unknown>
+  dialogParams?: BaseButtonProps['dialogParams']
   noConfirmDialog?: boolean
   tooltipText?: string
   tooltipDisabled?: boolean

@@ -1,11 +1,13 @@
 import VjsfFormDialog from '~/components/forms/VjsfFormDialog.vue'
 import type { ApiFormSchema } from '~/types/api-form'
 
-interface VjsfFormDialogOptions {
+export interface VjsfFormDialogOptions {
   title: string
   loadKey?: string | number
   loadForm: () => Promise<{ vjsf: { schema: ApiFormSchema; model: any } }>
-  saveForm: (model: any) => Promise<unknown>
+  saveForm: (model: any) => unknown
+  saveLabel?: string
+  maxWidth?: string | number
 }
 
 export function useVjsfFormDialog() {

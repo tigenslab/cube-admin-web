@@ -37,9 +37,15 @@ async function submit() {
     </VAlert>
 
     <VAlert v-if="formError" class="mt-6" color="error" variant="tonal">Unable to load the password form.</VAlert>
-    <VForm class="mt-8" @submit.prevent="submit">
-      <FormsVjsfForm v-if="forms?.newPassword" v-model="form" :schema="forms.newPassword" />
-      <VBtn :disabled="!forms?.newPassword" :loading="session.loading" block class="mt-4" color="primary" size="large" type="submit">Set password</VBtn>
-    </VForm>
+    <FormsVjsfInlineForm
+      v-model="form"
+      class="mt-8"
+      :schema="forms?.newPassword"
+      :save-form="submit"
+      :can-submit="model => Boolean(model.password && model.password_confirmation)"
+      :busy="session.loading"
+      save-label="Set password"
+      block-action
+    />
   </div>
 </template>

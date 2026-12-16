@@ -70,7 +70,7 @@ export const useGroupsStore = defineStore('groups', () => {
   }
 
   async function remove(id: string) {
-    await request(() => api(`/groups/${encodeURIComponent(id)}`, { method: 'DELETE' }), 'Unable to delete the group.', `delete_${id}`)
+    await request(() => api(`/groups/${encodeURIComponent(id)}`, { method: 'DELETE' }), 'Unable to delete the group.', `destroy_${id}`)
     groups.value = groups.value.filter(group => group.id !== id)
   }
 

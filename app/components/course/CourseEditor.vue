@@ -31,9 +31,9 @@ const courseUnitFormSchema = ref<ApiFormSchema | null>(null)
 const unitCreateFormSchema = ref<ApiFormSchema | null>(null)
 const addKind = ref<'group' | 'unit'>('unit')
 const addUnitMode = ref<'existing' | 'create'>('existing')
-const groupForm = reactive({ title: '' })
-const existingUnitForm = reactive({ unit_id: '' })
-const newUnitForm = reactive({ code: '', title: '' })
+const groupForm = ref({ title: '' })
+const existingUnitForm = ref({ unit_id: '' })
+const newUnitForm = ref({ code: '', title: '' })
 const editingGroup = ref<CourseResourceItem | null>(null)
 const addParentGroupId = ref<string | null>(null)
 const courseId = props.courseId || String(route.params.id)
@@ -104,6 +104,19 @@ const addVjsfSchema = computed<ApiFormSchema | null>(() => {
   }
   return pickApiFormFields(unitCreateFormSchema.value, 'code', 'title')
 })
+const courseDetailsDraft = computed({
+  get: () => courseEdit.form.value?.model,
+  set: (model) => { if (courseEdit.form.value && model) courseEdit.form.value.model = model },
+})
+const addDraft = computed({
+  get: () => addKind.value === 'group' ? groupForm.value : addUnitMode.value === 'existing' ? existingUnitForm.value : newUnitForm.value,
+  set: (value: { title?: string; unit_id?: string; code?: string }) => {
+    if (addKind.value === 'group') groupForm.value = { title: value.title ?? '' }
+    else if (addUnitMode.value === 'existing') existingUnitForm.value = { unit_id: value.unit_id ?? '' }
+    else newUnitForm.value = { code: value.code ?? '', title: value.title ?? '' }
+  },
+})
+
 async function deleteOutlineItem(item: CourseResourceItem) {
   const isGroup = item.type === 'G'
   const label = isGroup ? item.title || 'this group and its contents' : 'this unit from the course'
@@ -200,7 +213,7 @@ async function loadAddFormSchemas() {
       const { vjsf } = await courseUnitsApi.editForm(courseId, editingGroup.value.id)
       courseUnitFormSchema.value = vjsf.schema
       unitCreateFormSchema.value = null
-      groupForm.title = String(vjsf.model.title || '')
+      groupForm.value.title = String(vjsf.model.title || '')
       return
     }
     const [courseUnitForm, unitForm] = await Promise.all([
@@ -209,11 +222,11 @@ async function loadAddFormSchemas() {
     ])
     courseUnitFormSchema.value = courseUnitForm.vjsf.schema
     unitCreateFormSchema.value = unitForm.vjsf.schema
-    groupForm.title = String(courseUnitForm.vjsf.model.title || '')
-    existingUnitForm.unit_id = courseUnitForm.vjsf.model.unit_id || ''
+    groupForm.value.title = String(courseUnitForm.vjsf.model.title || '')
+    existingUnitForm.value.unit_id = courseUnitForm.vjsf.model.unit_id || ''
     addUnitMode.value = availableUnits.value.length ? 'existing' : 'create'
-    newUnitForm.code = String(unitForm.vjsf.model.code || '')
-    newUnitForm.title = String(unitForm.vjsf.model.title || '')
+    newUnitForm.value.code = String(unitForm.vjsf.model.code || '')
+    newUnitForm.value.title = String(unitForm.vjsf.model.title || '')
   } catch (cause) {
     addError.value = getApiErrorMessage(cause, 'Unable to load the create form.')
   } finally {
@@ -225,9 +238,9 @@ async function openAddDialog() {
   editingGroup.value = null
   addKind.value = 'unit'
   addUnitMode.value = availableUnits.value.length ? 'existing' : 'create'
-  Object.assign(groupForm, { title: '' })
-  Object.assign(existingUnitForm, { unit_id: '' })
-  Object.assign(newUnitForm, { code: '', title: '' })
+  Object.assign(groupForm.value, { title: '' })
+  Object.assign(existingUnitForm.value, { unit_id: '' })
+  Object.assign(newUnitForm.value, { code: '', title: '' })
   addParentGroupId.value = null
   addError.value = ''
   addDialog.value = true
@@ -239,9 +252,9 @@ async function openAddUnitDialog(groupId?: string, kind: 'group' | 'unit' = 'uni
   const group = groupId ? outline.value.find(item => item.id === groupId) : undefined
   addKind.value = kind
   addUnitMode.value = availableUnits.value.length ? 'existing' : 'create'
-  Object.assign(groupForm, { title: '' })
-  Object.assign(existingUnitForm, { unit_id: '' })
-  Object.assign(newUnitForm, { code: '', title: '' })
+  Object.assign(groupForm.value, { title: '' })
+  Object.assign(existingUnitForm.value, { unit_id: '' })
+  Object.assign(newUnitForm.value, { code: '', title: '' })
   addParentGroupId.value = group?.id || null
   addError.value = ''
   addDialog.value = true
@@ -252,7 +265,7 @@ async function editGroup(groupId: string) {
   editingGroup.value = outline.value.find(item => item.id === groupId) || null
   if (!editingGroup.value) return
   addKind.value = 'group'
-  groupForm.title = editingGroup.value.title || ''
+  groupForm.value.title = editingGroup.value.title || ''
   addParentGroupId.value = editingGroup.value.ancestry?.split('/').filter(Boolean).at(-1) || null
   addError.value = ''
   addDialog.value = true
@@ -261,15 +274,15 @@ async function editGroup(groupId: string) {
 
 async function addToCourse() {
   if (adding.value || addFormLoading.value || !addVjsfSchema.value) return
-  if (addKind.value === 'group' && !groupForm.title?.trim()) {
+  if (addKind.value === 'group' && !groupForm.value.title?.trim()) {
     addError.value = 'Enter a group name.'
     return
   }
-  if (addKind.value === 'unit' && addUnitMode.value === 'existing' && !existingUnitForm.unit_id) {
+  if (addKind.value === 'unit' && addUnitMode.value === 'existing' && !existingUnitForm.value.unit_id) {
     addError.value = 'Select a unit to add.'
     return
   }
-  if (addKind.value === 'unit' && addUnitMode.value === 'create' && (!newUnitForm.code?.trim() || !newUnitForm.title?.trim())) {
+  if (addKind.value === 'unit' && addUnitMode.value === 'create' && (!newUnitForm.value.code?.trim() || !newUnitForm.value.title?.trim())) {
     addError.value = 'Enter a code and title for the new unit.'
     return
   }
@@ -289,14 +302,14 @@ async function addToCourse() {
       ? addUnitMode.value === 'create'
         ? (await unitsApi.save(courseId, {
             package_id: course.value.package_id,
-            code: newUnitForm.code.trim(),
-            title: newUnitForm.title.trim(),
+            code: newUnitForm.value.code.trim(),
+            title: newUnitForm.value.title.trim(),
             content: {},
           })).id
-        : existingUnitForm.unit_id
+        : existingUnitForm.value.unit_id
       : ''
     const data = addKind.value === 'group'
-      ? { ...(!editingGroup.value ? { type: 'G', package_id: course.value.package_id } : {}), title: groupForm.title.trim(), ancestry, position: editingGroup.value?.position || position }
+      ? { ...(!editingGroup.value ? { type: 'G', package_id: course.value.package_id } : {}), title: groupForm.value.title.trim(), ancestry, position: editingGroup.value?.position || position }
       : { type: 'U', package_id: course.value.package_id, unit_id: unitId, ancestry, position }
     await courseUnitsApi.save(courseId, data, editingGroup.value?.id)
     addDialog.value = false
@@ -368,52 +381,46 @@ function blockEditPath(unitId: string, blockId: string) {
     </CatalogueOutline>
   </VCard>
 
-  <VDialog v-model="detailsDialog" max-width="640">
-    <VCard rounded="xl">
-      <VCardTitle class="pa-6 pb-2">Course details</VCardTitle>
-      <VCardText class="pa-6 pt-2">
-        <VAlert v-if="error" class="mb-5" color="error" density="compact" variant="tonal">{{ error }}</VAlert>
-        <VProgressLinear v-if="courseEdit.loading.value" indeterminate />
-        <VForm @submit.prevent="submit">
-          <FormsVjsfForm v-if="courseEdit.form.value" v-model="courseEdit.form.value.model" :schema="courseEdit.form.value.schema" />
-          <div class="d-flex justify-end ga-3 mt-4">
-            <VBtn :disabled="submitting" variant="text" @click="detailsDialog = false">Cancel</VBtn>
-            <VBtn color="primary" :loading="submitting" type="submit">Save changes</VBtn>
-          </div>
-        </VForm>
-      </VCardText>
-    </VCard>
-  </VDialog>
+  <FormsVjsfFormDialog
+    v-model="detailsDialog"
+    v-model:draft="courseDetailsDraft"
+    :schema="courseEdit.form.value?.schema"
+    :loading="courseEdit.loading.value"
+    :save-form="submit"
+    :error="error"
+    :busy="submitting"
+    title="Course details"
+    keep-open
+  />
 
-  <VDialog v-model="addDialog" max-width="600">
-    <VCard rounded="xl">
-      <VCardTitle class="pa-6 pb-2">{{ editingGroup ? 'Edit group' : 'Add to course' }}</VCardTitle>
-      <VCardText class="pa-6 pt-2">
-        <VAlert v-if="addError" class="mb-4" color="error" density="compact" variant="tonal">{{ addError }}</VAlert>
-        <VRadioGroup v-model="addKind" inline class="mb-2">
-          <VRadio label="Individual unit" value="unit" />
-          <VRadio label="Create group" value="group" />
+  <FormsVjsfFormDialog
+    v-model="addDialog"
+    v-model:draft="addDraft"
+    :title="editingGroup ? 'Edit group' : 'Add to course'"
+    :schema="addVjsfSchema"
+    :save-form="addToCourse"
+    :error="addError"
+    :loading="addFormLoading"
+    :busy="adding"
+    :save-label="editingGroup ? 'Save group' : 'Add'"
+    max-width="600"
+    keep-open
+  >
+    <template #before-fields>
+      <VRadioGroup v-model="addKind" inline class="mb-2">
+        <VRadio label="Individual unit" value="unit" />
+        <VRadio label="Create group" value="group" />
+      </VRadioGroup>
+      <div class="mb-4 text-body-2 text-medium-emphasis">Adding under: <strong>{{ addParentLabel }}</strong></div>
+      <template v-if="addKind === 'unit'">
+        <VRadioGroup v-model="addUnitMode" inline class="mb-2">
+          <VRadio label="Select existing unit" value="existing" :disabled="!availableUnits.length" />
+          <VRadio label="Create new unit" value="create" />
         </VRadioGroup>
-        <div class="mb-4 text-body-2 text-medium-emphasis">Adding under: <strong>{{ addParentLabel }}</strong></div>
-        <template v-if="addKind === 'unit'">
-          <VRadioGroup v-model="addUnitMode" inline class="mb-2">
-            <VRadio label="Select existing unit" value="existing" :disabled="!availableUnits.length" />
-            <VRadio label="Create new unit" value="create" />
-          </VRadioGroup>
-          <VProgressLinear v-if="addFormLoading" class="mb-3" color="primary" indeterminate />
-          <div v-if="addUnitMode === 'existing' && !availableUnits.length" class="text-body-2 text-medium-emphasis">All available units are already in this course.</div>
-        </template>
-        <FormsVjsfForm v-if="addKind === 'group' && addVjsfSchema" :model-value="groupForm" :schema="addVjsfSchema" @update:model-value="Object.assign(groupForm, $event)" />
-        <FormsVjsfForm v-else-if="addUnitMode === 'existing' && addVjsfSchema" :model-value="existingUnitForm" :schema="addVjsfSchema" @update:model-value="Object.assign(existingUnitForm, $event)" />
-        <FormsVjsfForm v-else-if="addVjsfSchema" :model-value="newUnitForm" :schema="addVjsfSchema" @update:model-value="Object.assign(newUnitForm, $event)" />
-      </VCardText>
-      <VCardActions class="pa-6 pt-0">
-        <VSpacer />
-        <VBtn :disabled="adding || addFormLoading" variant="text" @click="addDialog = false">Cancel</VBtn>
-        <VBtn color="primary" :disabled="addFormLoading || !addVjsfSchema" :loading="adding" @click="addToCourse">{{ editingGroup ? 'Save group' : 'Add' }}</VBtn>
-      </VCardActions>
-    </VCard>
-  </VDialog>
+        <div v-if="!addFormLoading && addUnitMode === 'existing' && !availableUnits.length" class="text-body-2 text-medium-emphasis">All available units are already in this course.</div>
+      </template>
+    </template>
+  </FormsVjsfFormDialog>
 </template>
 
 <style scoped>

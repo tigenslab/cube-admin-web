@@ -10,7 +10,21 @@ const props = defineProps<{
 
 const model = defineModel<Record<string, any>>({ required: true })
 const displaySchema = computed(() => apiFormDisplaySchema(props.schema))
-const formOptions = computed(() => ({ debounceInputMs: 0, ...props.options }))
+const api = useApi()
+const config = useRuntimeConfig()
+const appOrigin = useRequestURL().origin
+function fetchOptions(url: string, options: RequestInit) {
+  const requestUrl = new URL(url, appOrigin)
+  const apiUrl = requestUrl.origin === appOrigin ? `${requestUrl.pathname}${requestUrl.search}` : url
+  return api(apiUrl, options)
+}
+const formOptions = computed(() => ({
+  debounceInputMs: 0,
+  fetchBaseURL: config.public.apiBase,
+  fetch: fetchOptions,
+  ...props.options,
+}))
+const ready = ref(false)
 const loadError = ref('')
 const EmptyVjsf = defineComponent({ setup: () => () => h('span') })
 const LoadingVjsf = defineComponent({
@@ -28,10 +42,11 @@ const Vjsf = defineAsyncComponent({
     fail()
   },
 })
+defineExpose({ ready })
 </script>
 
 <template>
-  <Vjsf v-if="!loadError" v-model="model" :options="formOptions" :schema="displaySchema" />
+  <Vjsf v-if="!loadError" v-model="model" :options="formOptions" :schema="displaySchema" @update:state="ready = true" />
   <VAlert v-else class="mb-4" color="error" density="compact" variant="tonal">
     Unable to load the form. {{ loadError }}
   </VAlert>

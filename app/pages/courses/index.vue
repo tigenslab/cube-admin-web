@@ -4,7 +4,6 @@ import type { Course } from '~/stores/courses'
 import { displayCourseCode, displayCourseTitle } from '~/utils/course-display'
 
 const coursesStore = useCoursesStore()
-const vjsfDialog = useVjsfFormDialog()
 const confirmDialog = useConfirmDialog()
 const { courses, loading, error } = storeToRefs(coursesStore)
 const search = ref('')
@@ -34,22 +33,6 @@ async function reloadCourses() {
   await coursesStore.search().catch(() => {
     // The store exposes request failures through error.
   })
-}
-
-async function openEdit(course: Course) {
-  await vjsfDialog.showDialog({
-    title: `Edit ${course.title || 'course'}`,
-    loadKey: course.id,
-    loadForm: () => coursesStore.editForm(course.id),
-    saveForm: (model: Partial<Course>) => saveCourse(course, model),
-  })
-}
-
-async function saveCourse(course: Course, model: Partial<Course>) {
-  const updated = await coursesStore.update(course.id, model)
-  const index = courses.value.findIndex(course => course.id === updated.id)
-  if (index !== -1) courses.value[index] = { ...courses.value[index], ...updated }
-  return updated
 }
 
 async function changeStatus(course: { id: string; status: string }, targetStatus?: string) {
@@ -183,7 +166,7 @@ async function deleteCourse(course: Course) {
             <td v-else-if="hasUnlinkedCourses" />
             <td class="d-none d-sm-table-cell text-medium-emphasis">{{ contentCount(course) }}</td>
             <td class="text-no-wrap">
-              <VBtn v-if="course.permissions?.update" aria-label="Edit course" icon="mdi-pencil-outline" size="small" variant="text" @click="openEdit(course)" />
+              <ButtonsBase v-if="course.permissions?.update" :store="coursesStore" action="edit" :params="{ id: course.id }" :dialog-params="{ title: `Edit ${course.title || 'course'}` }" aria-label="Edit course" btn-icon="mdi-pencil-outline" mode="icon" size="small" />
               <VBtn v-if="course.permissions?.delete" aria-label="Delete course" icon="mdi-delete-outline" size="small" variant="text" @click="deleteCourse(course)" />
             </td>
           </tr>

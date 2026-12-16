@@ -1,37 +1,19 @@
 <script setup lang="ts">
-import type { UserEditForm } from '~/stores/users'
-
-const route = useRoute()
 const store = useUsersApi()
-const form = ref<UserEditForm | null>(null)
-const error = ref('')
-const id = String(route.params.id)
-onMounted(async () => {
-  try {
-    form.value = (await store.editForm(id)).vjsf
-  } catch (cause) {
-    error.value = getApiErrorMessage(cause, 'Unable to load the user form.')
-  }
-})
-async function submit() {
-  if (!form.value || store.actionLoading[`update_${id}`]) return
-  try {
-    await store.update(id, form.value.model)
-    await navigateTo('/users')
-  } catch (cause) {
-    error.value = getApiErrorMessage(cause, 'Unable to update user.')
-  }
-}
+const route = useRoute()
+const id = computed(() => String(route.params.id))
 </script>
 
 <template>
   <VContainer>
-    <VBtn class="mb-6" to="/users" variant="text">Back to users</VBtn>
+    <ButtonsBase class="mb-6" to="/users" variant="text">Back to users</ButtonsBase>
     <h1 class="text-h4 font-weight-bold">Edit user</h1>
-    <VAlert v-if="error" class="mt-4" color="error">{{ error }}</VAlert>
-    <VForm v-if="form" class="mt-6" @submit.prevent="submit">
-      <FormsVjsfForm v-model="form.model" :schema="form.schema" />
-      <VBtn class="mt-4" color="primary" :loading="store.actionLoading[`update_${id}`]" type="submit">Save changes</VBtn>
-    </VForm>
+    <FormsVjsfInlineForm
+      class="mt-6"
+      :load-key="id"
+      :load-form="() => store.editForm(id)"
+      :save-form="model => store.update(id, model)"
+      @saved="navigateTo('/users')"
+    />
   </VContainer>
 </template>

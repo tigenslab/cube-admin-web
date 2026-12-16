@@ -1,7 +1,6 @@
-import VjsfFormDialog from '~/components/forms/VjsfFormDialog.vue'
 import type { ConfirmDialogOptions } from '~/composables/useConfirmDialog'
 import { useConfirmDialog } from '~/composables/useConfirmDialog'
-import { useDialogService } from '~/composables/useDialogService'
+import { useVjsfFormDialog, type VjsfFormDialogOptions } from '~/composables/useVjsfFormDialog'
 
 export type BaseButtonAction = 'new' | 'create' | 'edit' | 'update' | 'destroy'
 export type BaseButtonVariant = 'elevated' | 'flat' | 'tonal' | 'outlined' | 'text' | 'plain'
@@ -12,7 +11,7 @@ export interface BaseButtonProps {
   storeAction?: string
   submitAction?: string
   params?: Record<string, unknown>
-  dialogParams?: Record<string, unknown>
+  dialogParams?: Partial<VjsfFormDialogOptions & ConfirmDialogOptions>
   noConfirmDialog?: boolean
   tooltipText?: string
   tooltipDisabled?: boolean
@@ -68,7 +67,7 @@ const actionPresets: Record<BaseButtonAction, ActionPreset> = {
 
 export function useBaseButton(props: BaseButtonProps, emit: BaseButtonEmit) {
   const store = computed(() => props.store as StoreActions | undefined)
-  const dialogs = useDialogService()
+  const dialogs = useVjsfFormDialog()
   const confirmDialog = useConfirmDialog()
   const preset = computed(() => props.action ? actionPresets[props.action] : undefined)
   const storeAction = computed(() => props.action && store.value
@@ -90,32 +89,33 @@ export function useBaseButton(props: BaseButtonProps, emit: BaseButtonEmit) {
   const loading = computed(() => {
     if (props.loading) return true
     const params = props.params ?? {}
-    const key = [props.action, params.id, params.parent_id].filter(Boolean).join('_')
+    const suffix = [params.id, params.parent_id].filter(value => value != null && value !== '')
+    const key = [storeAction.value, ...suffix].filter(Boolean).join('_')
+    const defaultKey = [props.action, ...suffix].filter(Boolean).join('_')
     const actionLoading = store.value?.actionLoading
-    if (actionLoading) return Boolean(actionLoading[key])
+    if (actionLoading) return Boolean(actionLoading[key] ?? actionLoading[defaultKey])
 
     const loadingState = store.value?.loading
     if (typeof loadingState === 'boolean') return loadingState
     if (!loadingState || typeof loadingState !== 'object') return false
-    return Boolean(loadingState[key])
+    return Boolean(loadingState[key] ?? loadingState[defaultKey])
   })
 
   async function handler(event?: unknown) {
     emit('click', event)
-    if (!props.action) return
+    if (!props.action || loading.value) return
     if (!store.value) {
       emit('error', new Error('A Pinia store is required for this button action.'))
       return
     }
 
     try {
-      let result: unknown
       if (props.action === 'new' || props.action === 'edit') {
-        result = openFormDialog()
-      } else {
-        result = await runAction()
+        const result = await openFormDialog()
+        if (result !== undefined) emit('success', result)
+      } else if (await confirmAction()) {
+        emit('success', await runAction())
       }
-      emit('success', result)
     } catch (cause) {
       emit('error', cause)
     }
@@ -133,13 +133,13 @@ export function useBaseButton(props: BaseButtonProps, emit: BaseButtonEmit) {
     const title = edit ? `Edit ${name}` : `Create ${name}`
     const dialogProps = {
       title,
-      loadKey: (params.id as string | number | null | undefined) ?? `new-${Date.now()}`,
-      loadForm: () => props.storeAction ? loadForm(params) : edit ? loadForm(params.id) : loadForm(),
+      loadKey: (params.id as string | number | null | undefined) ?? undefined,
+      loadForm: async () => await (props.storeAction ? loadForm(params) : edit ? loadForm(params.id) : loadForm()) as Awaited<ReturnType<VjsfFormDialogOptions['loadForm']>>,
       saveForm: (model: Record<string, unknown>) => saveForm(saveActionName, params, model, !edit),
       ...props.dialogParams,
     }
 
-    return dialogs.showDialog(VjsfFormDialog, dialogProps)
+    return dialogs.showDialog(dialogProps)
   }
 
   async function saveForm(actionName: string, params: Record<string, unknown>, model: Record<string, unknown>, isCreate: boolean) {
@@ -150,14 +150,13 @@ export function useBaseButton(props: BaseButtonProps, emit: BaseButtonEmit) {
     return action(params.id, model)
   }
 
+  async function confirmAction() {
+    const presetConfirm = props.action ? actionPresets[props.action].confirm : undefined
+    return !presetConfirm || props.noConfirmDialog || await confirmDialog.confirm({ ...presetConfirm, ...props.dialogParams })
+  }
+
   async function runAction() {
     const params = props.params ?? {}
-    const presetConfirm = props.action ? actionPresets[props.action].confirm : undefined
-    if (presetConfirm && !props.noConfirmDialog) {
-      const confirmed = await confirmDialog.confirm({ ...presetConfirm, ...props.dialogParams })
-      if (!confirmed) return undefined
-    }
-
     const action = actionFor(storeAction.value)
     if (!action) throw new Error(`The Pinia store does not define ${storeAction.value}().`)
 

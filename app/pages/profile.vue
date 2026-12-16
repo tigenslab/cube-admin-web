@@ -4,7 +4,6 @@ const { data: forms, error: formError } = useSessionForms()
 const emailForm = ref({ email: session.user?.email ?? '' })
 const phoneForm = ref({ phone: session.user?.phone ?? '' })
 const profileForm = ref({ first_name: '', last_name: '' })
-const profileSaving = ref(false)
 const loading = ref(true)
 const error = ref('')
 const emailVerification = ref({ code: '' })
@@ -36,19 +35,6 @@ async function requestEmailVerification() {
     message.value = 'A verification code was sent to your new email address.'
   } catch (error) {
     message.value = getApiErrorMessage(error, 'Unable to update your email address.')
-  }
-}
-
-async function updateProfile() {
-  message.value = ''
-  profileSaving.value = true
-  try {
-    await session.updateProfile({ first_name: profileForm.value.first_name, last_name: profileForm.value.last_name })
-    message.value = 'Your profile has been updated.'
-  } catch (cause) {
-    message.value = getApiErrorMessage(cause, 'Unable to update your profile.')
-  } finally {
-    profileSaving.value = false
   }
 }
 
@@ -97,22 +83,13 @@ async function verifyPhone() {
           <VProgressLinear v-if="loading" class="mt-5" color="primary" indeterminate />
           <VAlert v-else-if="formError" class="mt-4" color="error" variant="tonal">Unable to load profile forms.</VAlert>
           <template v-else-if="forms">
-            <FormsVjsfForm v-if="forms.profile" v-model="profileForm" :schema="forms.profile" class="mt-5" />
-            <VBtn class="mt-2" color="primary" :loading="profileSaving" :disabled="!forms.profile" @click="updateProfile">Save profile</VBtn>
-            <FormsVjsfForm v-if="forms.email" v-model="emailForm" :schema="forms.email" class="mt-4" />
-            <VBtn color="primary" :disabled="!forms.email || !emailForm.email" @click="requestEmailVerification">Update email</VBtn>
-            <FormsVjsfForm v-if="forms.phone" v-model="phoneForm" :schema="forms.phone" class="mt-4" />
-            <VBtn color="primary" :disabled="!forms.phone || !phoneForm.phone" @click="requestPhoneVerification">Update phone</VBtn>
+            <FormsVjsfInlineForm v-model="profileForm" :schema="forms.profile" :save-form="session.updateProfile" class="mt-5" save-label="Save profile" cancel-label="Cancel" reset-on-cancel success-message="Your profile has been updated." />
+            <FormsVjsfInlineForm v-model="emailForm" :schema="forms.email" :save-form="requestEmailVerification" :can-submit="model => Boolean(model.email)" class="mt-4" save-label="Update email" />
+            <FormsVjsfInlineForm v-model="phoneForm" :schema="forms.phone" :save-form="requestPhoneVerification" :can-submit="model => Boolean(model.phone)" class="mt-4" save-label="Update phone" />
           </template>
           <VAlert v-if="message" class="mt-4" density="compact" variant="tonal">{{ message }}</VAlert>
-          <div v-if="verificationSent && forms?.verification" class="mt-4">
-            <FormsVjsfForm v-model="emailVerification" :schema="forms.verification" />
-            <VBtn class="mt-2" @click="verifyEmail">Verify email</VBtn>
-          </div>
-          <div v-if="phoneVerificationSent && forms?.verification" class="mt-4">
-            <FormsVjsfForm v-model="phoneVerification" :schema="forms.verification" />
-            <VBtn class="mt-2" @click="verifyPhone">Verify phone</VBtn>
-          </div>
+          <FormsVjsfInlineForm v-if="verificationSent" v-model="emailVerification" :schema="forms?.verification" :save-form="verifyEmail" :can-submit="model => Boolean(model.code)" class="mt-4" save-label="Verify email" />
+          <FormsVjsfInlineForm v-if="phoneVerificationSent" v-model="phoneVerification" :schema="forms?.verification" :save-form="verifyPhone" :can-submit="model => Boolean(model.code)" class="mt-4" save-label="Verify phone" />
         </VCard>
       </VCol>
       <VCol cols="12" md="6">

@@ -17,7 +17,6 @@ const route = useRoute()
 const search = ref('')
 const typeFilter = ref<'all' | 'user' | 'course'>(props.type || 'all')
 const groupTypeLabel = computed(() => props.type === 'user' ? 'users' : props.type === 'course' ? 'courses' : 'users or courses')
-const deletingId = ref('')
 const userNames = ref(new Map<string, string>())
 const courseNames = ref(new Map<string, string>())
 const canCreateGroup = computed(() => Boolean(session.permissions.Group?.includes('create') || session.permissions.all?.includes('manage')))
@@ -59,18 +58,6 @@ async function loadGroups() {
     await groupsStore.search()
   } catch {
     // The store exposes request failures through error.
-  }
-}
-
-async function deleteGroup(group: Group) {
-  if (!group.permissions?.delete || !confirm(`Delete “${group.title}”?`)) return
-  deletingId.value = group.id
-  try {
-    await groupsStore.remove(group.id)
-  } catch {
-    // The store exposes request failures through error.
-  } finally {
-    deletingId.value = ''
   }
 }
 
@@ -121,7 +108,7 @@ onMounted(async () => {
           <td class="description-cell">{{ group.description || '—' }}</td>
           <td class="text-no-wrap">
             <VBtn v-if="group.permissions?.update" :to="`/groups/${encodeURIComponent(group.id)}/edit`" aria-label="Edit group" icon="mdi-pencil-outline" size="small" variant="text" />
-            <VBtn v-if="group.permissions?.delete" :loading="deletingId === group.id" aria-label="Delete group" color="error" icon="mdi-delete-outline" size="small" variant="text" @click="deleteGroup(group)" />
+            <ButtonsBase v-if="group.permissions?.delete" :store="groupsStore" action="destroy" :params="{ id: group.id }" :dialog-params="{ title: 'Delete group', message: `Delete “${group.title}”?` }" aria-label="Delete group" color="error" btn-icon="mdi-delete-outline" mode="icon" size="small" />
           </td>
         </tr>
       </tbody>

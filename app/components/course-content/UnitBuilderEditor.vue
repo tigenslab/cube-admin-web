@@ -100,6 +100,15 @@ const courseStructureSchema = computed(() => {
   if (courseUnitMode.value === 'existing') return pickApiFormFields(courseLinkSchema.value, 'unit_id')
   return pickApiFormFields(courseUnitCreateSchema.value, 'code', 'title')
 })
+const courseStructureDraft = computed({
+  get: () => courseStructureKind.value === 'group' ? courseGroupForm.value
+    : courseUnitMode.value === 'existing' ? courseUnitForm.value : newCourseUnitForm.value,
+  set: (value: { title?: string; unit_id?: string; code?: string }) => {
+    if (courseStructureKind.value === 'group') courseGroupForm.value = { title: value.title ?? '' }
+    else if (courseUnitMode.value === 'existing') courseUnitForm.value = { unit_id: value.unit_id ?? '' }
+    else newCourseUnitForm.value = { code: value.code ?? '', title: value.title ?? '' }
+  },
+})
 const courseStructureParentLabel = computed(() => {
   if (!courseStructureParentId.value) return 'Course root'
   return courseUnitItems.value.find(item => item.id === courseStructureParentId.value)?.title || 'Selected group'
@@ -584,8 +593,6 @@ async function saveBlock() {
     dialog.value = false
     await load()
     selectBlock(saved.id)
-  } catch (cause) {
-    error.value = getApiErrorMessage(cause, 'Unable to save block.')
   } finally {
     saving.value = false
   }
@@ -661,8 +668,6 @@ async function saveComponent() {
     blockComponents.value = blockComponents.value.map(existing => existing.id === item.id ? item : existing)
     componentDialog.value = false
     editingComponent.value = null
-  } catch (cause) {
-    error.value = getApiErrorMessage(cause, 'Unable to save component.')
   } finally {
     componentSaving.value = false
   }
@@ -985,80 +990,69 @@ watch(
     </template>
   </NuxtLayout>
 
-  <VDialog v-if="editable" v-model="dialog" max-width="560">
-    <VCard rounded="xl">
-      <VCardTitle class="pa-6 pb-2">{{ editingBlock ? 'Edit block' : 'Add content block' }}</VCardTitle>
-      <VCardText class="pa-6 pt-2">
-        <FormsVjsfForm v-if="blockVjsfSchema" v-model="blockForm" :schema="blockVjsfSchema" />
-      </VCardText>
-      <VCardActions class="pa-6 pt-0">
-        <VSpacer />
-        <VBtn variant="text" @click="dialog = false">Cancel</VBtn>
-        <VBtn color="primary" :loading="saving" @click="saveBlock">Save block</VBtn>
-      </VCardActions>
-    </VCard>
-  </VDialog>
+  <FormsVjsfFormDialog
+    v-if="editable"
+    v-model="dialog"
+    v-model:draft="blockForm"
+    :title="editingBlock ? 'Edit block' : 'Add content block'"
+    :schema="blockVjsfSchema"
+    :save-form="saveBlock"
+    :can-submit="model => Boolean(model.title?.trim())"
+    :busy="saving"
+    save-label="Save block"
+    max-width="560"
+    keep-open
+  />
 
-  <VDialog v-if="editable" v-model="componentDialog" max-width="720">
-    <VCard rounded="xl">
-      <VCardTitle class="pa-6 pb-2">Edit {{ editingComponent ? componentLabel(editingComponent.type).toLowerCase() : 'component' }}</VCardTitle>
-      <VCardText class="pa-6 pt-2">
-        <FormsVjsfForm v-if="componentEditSchema" v-model="componentEditModel" :schema="componentEditSchema" />
-      </VCardText>
-      <VCardActions class="pa-6 pt-0">
-        <VSpacer />
-        <VBtn :disabled="componentSaving" variant="text" @click="componentDialog = false">Cancel</VBtn>
-        <VBtn color="primary" :loading="componentSaving" @click="saveComponent">Save changes</VBtn>
-      </VCardActions>
-    </VCard>
-  </VDialog>
+  <FormsVjsfFormDialog
+    v-if="editable"
+    v-model="componentDialog"
+    v-model:draft="componentEditModel"
+    :title="`Edit ${editingComponent ? componentLabel(editingComponent.type).toLowerCase() : 'component'}`"
+    :schema="componentEditSchema"
+    :save-form="saveComponent"
+    :busy="componentSaving"
+    max-width="720"
+    keep-open
+  />
 
-  <VDialog v-if="editable" v-model="unitInfoDialog" max-width="560">
-    <VCard rounded="xl">
-      <VCardTitle class="pa-6 pb-2">Edit unit Info</VCardTitle>
-      <VCardText class="pa-6 pt-2">
-        <VAlert v-if="unitInfoError" class="mb-4" color="error" variant="tonal">{{ unitInfoError }}</VAlert>
-        <VProgressLinear v-if="unitInfoLoading" color="primary" indeterminate />
-        <FormsVjsfForm v-if="unitInfoSchema" v-model="unitInfoForm" :schema="unitInfoSchema" />
-      </VCardText>
-      <VCardActions class="pa-6 pt-0">
-        <VSpacer />
-        <VBtn :disabled="unitInfoSaving" variant="text" @click="unitInfoDialog = false">Cancel</VBtn>
-        <VBtn color="primary" :disabled="!unitInfoSchema" :loading="unitInfoSaving" @click="saveUnitInfo">Save changes</VBtn>
-      </VCardActions>
-    </VCard>
-  </VDialog>
+  <FormsVjsfFormDialog
+    v-if="editable"
+    v-model="unitInfoDialog"
+    v-model:draft="unitInfoForm"
+    :schema="unitInfoSchema"
+    :save-form="saveUnitInfo"
+    :can-submit="model => Boolean(model.code?.trim() && model.title?.trim())"
+    :error="unitInfoError"
+    :loading="unitInfoLoading"
+    :busy="unitInfoSaving"
+    title="Edit unit info"
+    max-width="560"
+    keep-open
+  />
 
-  <VDialog v-if="editable" v-model="courseStructureDialog" max-width="560">
-    <VCard rounded="xl">
-      <VCardTitle class="pa-6 pb-2">
-        {{ editingCourseGroup ? 'Edit group' : courseStructureKind === 'group' ? 'Add group' : 'Add unit' }}
-      </VCardTitle>
-      <VCardText class="pa-6 pt-2">
-        <VAlert v-if="courseStructureError" class="mb-4" color="error" density="compact" variant="tonal">{{ courseStructureError }}</VAlert>
-        <div class="mb-4 text-body-2 text-medium-emphasis">{{ editingCourseGroup ? 'Group location:' : 'Adding under:' }} <strong>{{ courseStructureParentLabel }}</strong></div>
-        <VProgressLinear v-if="courseStructureLoading" class="mb-4" color="primary" indeterminate />
-        <template v-if="courseStructureKind === 'unit' && !courseStructureLoading">
-          <VRadioGroup v-model="courseUnitMode" class="mb-2" inline>
-            <VRadio label="Select existing unit" value="existing" :disabled="!unlinkedCourseUnits.length" />
-            <VRadio label="Create new unit" value="new" />
-          </VRadioGroup>
-        </template>
-        <template v-if="courseStructureSchema && !courseStructureLoading">
-          <FormsVjsfForm v-if="courseStructureKind === 'group'" v-model="courseGroupForm" :schema="courseStructureSchema" />
-          <FormsVjsfForm v-else-if="courseUnitMode === 'existing'" v-model="courseUnitForm" :schema="courseStructureSchema" />
-          <FormsVjsfForm v-else v-model="newCourseUnitForm" :schema="courseStructureSchema" />
-        </template>
-      </VCardText>
-      <VCardActions class="pa-6 pt-0">
-        <VSpacer />
-        <VBtn :disabled="courseStructureSaving" variant="text" @click="courseStructureDialog = false">Cancel</VBtn>
-        <VBtn color="primary" :disabled="courseStructureLoading || !courseStructureSchema" :loading="courseStructureSaving" @click="saveCourseStructure">
-          {{ editingCourseGroup ? 'Save group' : 'Add' }}
-        </VBtn>
-      </VCardActions>
-    </VCard>
-  </VDialog>
+  <FormsVjsfFormDialog
+    v-if="editable"
+    v-model="courseStructureDialog"
+    v-model:draft="courseStructureDraft"
+    :title="editingCourseGroup ? 'Edit group' : courseStructureKind === 'group' ? 'Add group' : 'Add unit'"
+    :schema="courseStructureSchema"
+    :save-form="saveCourseStructure"
+    :error="courseStructureError"
+    :loading="courseStructureLoading"
+    :busy="courseStructureSaving"
+    :save-label="editingCourseGroup ? 'Save group' : 'Add'"
+    max-width="560"
+    keep-open
+  >
+    <template #before-fields>
+      <div class="mb-4 text-body-2 text-medium-emphasis">{{ editingCourseGroup ? 'Group location:' : 'Adding under:' }} <strong>{{ courseStructureParentLabel }}</strong></div>
+      <VRadioGroup v-if="courseStructureKind === 'unit' && !courseStructureLoading" v-model="courseUnitMode" class="mb-2" inline>
+        <VRadio label="Select existing unit" value="existing" :disabled="!unlinkedCourseUnits.length" />
+        <VRadio label="Create new unit" value="new" />
+      </VRadioGroup>
+    </template>
+  </FormsVjsfFormDialog>
 </template>
 
 <style scoped>

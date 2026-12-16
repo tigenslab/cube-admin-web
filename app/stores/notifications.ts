@@ -45,6 +45,17 @@ export const useNotificationsStore = defineStore('notifications', () => {
     return created
   }
 
+  function createFromForm(model: NotificationCreateForm['model']) {
+    let message: unknown
+    try {
+      message = JSON.parse(model.message ?? '')
+    } catch {
+      throw new Error('Message must contain valid JSON.')
+    }
+    if (!message || typeof message !== 'object' || Array.isArray(message)) throw new Error('Message must be a JSON object.')
+    return create({ user_id: model.user_id.trim(), type: model.type, message: message as NotificationMessage })
+  }
+
   async function update(id: string, notification: Partial<NotificationInput>) {
     const updated = await request(() => api<Notification>(`/notifications/${id}`, { method: 'PUT', body: notification }), 'Unable to update the notification.', `update_${id}`)
     const index = notifications.value.findIndex(item => item.id === id)
@@ -57,5 +68,5 @@ export const useNotificationsStore = defineStore('notifications', () => {
     notifications.value = notifications.value.filter(item => item.id !== id)
   }
 
-  return { notifications, loading, actionLoading, error, index: search, search, new: createForm, createForm, create, update, destroy: remove, remove }
+  return { notifications, loading, actionLoading, error, index: search, search, new: createForm, newForm: createForm, createForm, create, createFromForm, update, destroy: remove, remove }
 })

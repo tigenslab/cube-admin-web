@@ -11,9 +11,6 @@ function personName(person?: { first_name?: string; last_name?: string; username
   return [person.first_name, person.last_name].filter(Boolean).join(' ') || person.username || person.email || 'Unnamed user'
 }
 
-async function remove(id: string) {
-  if (confirm('Remove this enrolment?')) await store.remove(id)
-}
 </script>
 
 <template>
@@ -23,7 +20,7 @@ async function remove(id: string) {
       <h1 class="text-h4 font-weight-bold mt-1">Enrolments</h1>
       <p class="text-body-1 text-medium-emphasis mt-2">View course enrolments and trainer assignments.</p>
     </div>
-    <VBtn v-if="canCreateEnrolment" color="primary" prepend-icon="mdi-account-plus" to="/enrolments/create">Enrol learner</VBtn>
+    <ButtonsBase v-if="canCreateEnrolment" color="primary" prepend-icon="mdi-account-plus" to="/enrolments/create">Enrol learner</ButtonsBase>
   </section>
 
   <VAlert v-if="store.error" class="mb-4" color="error" variant="tonal">{{ store.error }}</VAlert>
@@ -50,8 +47,8 @@ async function remove(id: string) {
           </td>
           <td class="text-medium-emphasis">{{ item.created_at ? new Date(item.created_at).toLocaleDateString() : '—' }}</td>
           <td class="text-no-wrap">
-            <VBtn v-if="item.permissions?.update" :to="`/enrolments/${item.id}/edit`" aria-label="Assign trainers" icon="mdi-account-multiple-plus-outline" size="small" variant="text" />
-            <VBtn v-if="item.permissions?.delete" aria-label="Remove enrolment" color="error" icon="mdi-delete-outline" size="small" variant="text" @click="remove(item.id)" />
+            <ButtonsBase v-if="item.permissions?.update" :to="`/enrolments/${item.id}/edit`" aria-label="Assign trainers" icon="mdi-account-multiple-plus-outline" size="small" variant="text" />
+            <ButtonsBase v-if="item.permissions?.delete" :store="store" action="destroy" :params="{ id: item.id }" :dialog-params="{ title: 'Remove enrolment', message: 'Remove this enrolment?' }" aria-label="Remove enrolment" color="error" btn-icon="mdi-delete-outline" mode="icon" size="small" />
           </td>
         </tr>
       </tbody>

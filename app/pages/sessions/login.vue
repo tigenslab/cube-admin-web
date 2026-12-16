@@ -51,15 +51,24 @@ async function login() {
       Signed in successfully.
     </VAlert>
 
-    <VForm class="mt-8" @submit.prevent="login">
-      <FormsVjsfForm v-if="forms?.login" v-model="form" :schema="forms.login" :options="formOptions" />
-      <VAlert v-else-if="formError" color="error" variant="tonal">Unable to load the sign-in form.</VAlert>
-      <div class="text-end">
-        <NuxtLink class="text-primary text-body-2 font-weight-medium" to="/sessions/forgot-password">Forgot password?</NuxtLink>
-      </div>
-
-      <VBtn :disabled="!forms?.login || !form.username || !form.password" :loading="session.loading" block class="mt-4" color="primary" size="large" type="submit">Sign in</VBtn>
-    </VForm>
+    <VAlert v-if="formError" class="mt-6" color="error" variant="tonal">Unable to load the sign-in form.</VAlert>
+    <FormsVjsfInlineForm
+      v-model="form"
+      class="mt-8"
+      :schema="forms?.login"
+      :options="formOptions"
+      :save-form="login"
+      :can-submit="model => Boolean(model.username && model.password)"
+      :busy="session.loading"
+      save-label="Sign in"
+      block-action
+    >
+      <template #after-fields>
+        <div class="text-end">
+          <NuxtLink class="text-primary text-body-2 font-weight-medium" to="/sessions/forgot-password">Forgot password?</NuxtLink>
+        </div>
+      </template>
+    </FormsVjsfInlineForm>
 
     <div class="text-center text-body-2 text-medium-emphasis mt-8">Need an account? <NuxtLink class="text-primary font-weight-medium" to="/sessions/set_password">Contact an administrator</NuxtLink></div>
   </div>

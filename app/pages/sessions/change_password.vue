@@ -36,9 +36,15 @@ async function changePassword() {
     </VAlert>
 
     <VAlert v-if="formError" class="mt-6" color="error" variant="tonal">Unable to load the password form.</VAlert>
-    <VForm class="mt-8" @submit.prevent="changePassword">
-      <FormsVjsfForm v-if="forms?.changePassword" v-model="form" :schema="forms.changePassword" />
-      <VBtn :disabled="!forms?.changePassword" :loading="session.loading" block class="mt-4" color="primary" size="large" type="submit">Update password</VBtn>
-    </VForm>
+    <FormsVjsfInlineForm
+      v-model="form"
+      class="mt-8"
+      :schema="forms?.changePassword"
+      :save-form="changePassword"
+      :can-submit="model => Boolean(model.current_password && model.new_password && model.password_confirmation)"
+      :busy="session.loading"
+      save-label="Update password"
+      block-action
+    />
   </div>
 </template>

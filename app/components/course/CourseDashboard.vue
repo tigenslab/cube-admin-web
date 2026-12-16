@@ -2,7 +2,7 @@
 import CourseViewer from '~/components/course/CourseViewer.vue'
 import CourseEditor from '~/components/course/CourseEditor.vue'
 import type { Course, CourseOutlineSnapshot } from '~/stores/courses'
-import type { Enrolment, EnrolmentActivity, EnrolmentForm, EnrolmentStatus } from '~/stores/enrolments'
+import type { Enrolment, EnrolmentActivity, EnrolmentStatus } from '~/stores/enrolments'
 import type { Group } from '~/stores/groups'
 import { displayCourseTitle } from '~/utils/course-display'
 
@@ -33,17 +33,8 @@ const usersError = ref('')
 const loadedEnrolmentsFor = ref('')
 let enrolmentsRequest: Promise<void> | null = null
 const enrolUserDialog = ref(false)
-const loadingLearners = ref(false)
-const enrolmentForm = ref<EnrolmentForm | null>(null)
-const hasLearnerOptions = computed(() => Boolean(enrolmentForm.value?.schema.properties?.learner_id?.oneOf?.length))
-const enrolUserError = ref('')
 const trainerDialog = ref(false)
 const editingEnrolment = ref<Enrolment | null>(null)
-const trainerForm = ref<EnrolmentForm | null>(null)
-const hasTrainerOptions = computed(() => Boolean(trainerForm.value?.schema.properties?.trainer_ids?.items?.oneOf?.length))
-const loadingTrainerForm = ref(false)
-const savingTrainerAssignments = ref(false)
-const trainerEditError = ref('')
 const activityDialog = ref(false)
 const activityTarget = ref<Enrolment | null>(null)
 const activityItems = ref<EnrolmentActivity[]>([])
@@ -167,78 +158,20 @@ async function loadCourseGroups(force = false) {
   }
 }
 
-async function openEnrolUserDialog() {
-  enrolUserDialog.value = true
-  loadingLearners.value = true
-  enrolUserError.value = ''
-  enrolmentForm.value = null
-  try {
-    const courseId = course.value?.id
-    if (courseId) enrolmentForm.value = (await enrolmentsApi.newForm(courseId)).vjsf
-  } catch (cause) {
-    enrolUserError.value = getApiErrorMessage(cause, 'Unable to load available learners.')
-  } finally {
-    loadingLearners.value = false
-  }
-}
-
-async function enrolUser() {
-  const learnerId = enrolmentForm.value?.model.learner_id
-  if (!course.value || !enrolmentForm.value || !learnerId || !hasLearnerOptions.value) return
-  enrolUserError.value = ''
-  try {
-    await enrolmentsApi.create({
-      course_id: String(course.value.id),
-      learner_id: learnerId,
-      trainer_ids: enrolmentForm.value.model.trainer_ids || [],
-    })
-    enrolUserDialog.value = false
-    await loadCourseEnrolments(true)
-  } catch (cause) {
-    enrolUserError.value = getApiErrorMessage(cause, 'Unable to enrol the user.')
-  }
-}
-
-async function deleteEnrolment(item: Enrolment) {
-  if (!item.permissions?.delete || !confirm('Remove this enrolment?')) return
-  usersError.value = ''
-  try {
-    await enrolmentsApi.remove(item.id)
-    courseEnrolments.value = courseEnrolments.value.filter(enrolment => enrolment.id !== item.id)
-  } catch (cause) {
-    usersError.value = getApiErrorMessage(cause, 'Unable to remove the enrolment.')
-  }
-}
-
-async function openTrainerAssignment(item: Enrolment) {
+function openTrainerAssignment(item: Enrolment) {
   if (!item.permissions?.update) return
   editingEnrolment.value = item
   trainerDialog.value = true
-  loadingTrainerForm.value = true
-  trainerEditError.value = ''
-  trainerForm.value = null
-  try {
-    trainerForm.value = (await enrolmentsApi.editForm(item.id)).vjsf
-  } catch (cause) {
-    trainerEditError.value = getApiErrorMessage(cause, 'Unable to load trainer assignments.')
-  } finally {
-    loadingTrainerForm.value = false
-  }
 }
 
-async function saveTrainerAssignments() {
-  if (!editingEnrolment.value || !trainerForm.value) return
-  savingTrainerAssignments.value = true
-  trainerEditError.value = ''
-  try {
-    await enrolmentsApi.updateTrainers(editingEnrolment.value.id, trainerForm.value.model.trainer_ids || [])
-    trainerDialog.value = false
-    await loadCourseEnrolments(true)
-  } catch (cause) {
-    trainerEditError.value = getApiErrorMessage(cause, 'Unable to update trainers.')
-  } finally {
-    savingTrainerAssignments.value = false
-  }
+function loadTrainerAssignments() {
+  if (!editingEnrolment.value) throw new Error('Select an enrolment.')
+  return enrolmentsApi.editForm(editingEnrolment.value.id)
+}
+
+function saveTrainerAssignments(model: { trainer_ids: string[] }) {
+  if (!editingEnrolment.value) throw new Error('Select an enrolment.')
+  return enrolmentsApi.updateTrainers(editingEnrolment.value.id, model.trainer_ids || [])
 }
 
 watch([activeTab, () => course.value?.id], ([tab, courseId]) => {
@@ -373,7 +306,7 @@ onBeforeUnmount(() => { dashboardRequest++ })
           <VCardText class="pa-6">
             <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-4">
               <div class="text-h6">Enrolled users</div>
-              <VBtn v-if="canEnrolUser" color="primary" prepend-icon="mdi-account-plus" @click="openEnrolUserDialog">Enrol user</VBtn>
+              <ButtonsBase v-if="canEnrolUser" color="primary" prepend-icon="mdi-account-plus" @click="enrolUserDialog = true">Enrol user</ButtonsBase>
             </div>
             <VAlert v-if="usersError" class="mb-4" color="error" variant="tonal">{{ usersError }}</VAlert>
             <VProgressLinear v-if="usersLoading" class="mb-3" color="primary" indeterminate />
@@ -404,7 +337,7 @@ onBeforeUnmount(() => { dashboardRequest++ })
                   </td>
                   <td class="text-no-wrap">
                     <VBtn aria-label="View activity history" icon="mdi-history" size="small" variant="text" @click="showActivityHistory(item)" />
-                    <VBtn
+                    <ButtonsBase
                       v-if="item.permissions?.update"
                       aria-label="Assign trainers"
                       icon="mdi-account-multiple-plus-outline"
@@ -412,14 +345,19 @@ onBeforeUnmount(() => { dashboardRequest++ })
                       variant="text"
                       @click="openTrainerAssignment(item)"
                     />
-                    <VBtn
+                    <ButtonsBase
                       v-if="item.permissions?.delete"
+                      :store="enrolmentsApi"
+                      action="destroy"
+                      :params="{ id: item.id }"
+                      :dialog-params="{ title: 'Remove enrolment', message: 'Remove this enrolment?' }"
                       aria-label="Remove enrolment"
                       color="error"
-                      icon="mdi-delete-outline"
+                      btn-icon="mdi-delete-outline"
+                      mode="icon"
                       size="small"
-                      variant="text"
-                      @click="deleteEnrolment(item)"
+                      @success="courseEnrolments = courseEnrolments.filter(enrolment => enrolment.id !== item.id)"
+                      @error="usersError = getApiErrorMessage($event, 'Unable to remove the enrolment.')"
                     />
                   </td>
                 </tr>
@@ -454,39 +392,37 @@ onBeforeUnmount(() => { dashboardRequest++ })
         </VWindowItem>
       </VWindow>
 
-      <VDialog v-model="enrolUserDialog" max-width="520">
-        <VCard rounded="xl">
-          <VCardTitle class="pa-6 pb-2">Enrol user</VCardTitle>
-          <VCardText class="pa-6 pt-2">
-            <VAlert v-if="enrolUserError" class="mb-4" color="error" variant="tonal">{{ enrolUserError }}</VAlert>
-            <VProgressLinear v-if="loadingLearners" class="mb-4" color="primary" indeterminate />
-            <FormsVjsfForm v-else-if="enrolmentForm && hasLearnerOptions" v-model="enrolmentForm.model" :schema="enrolmentForm.schema" />
-            <div v-else-if="!enrolUserError" class="text-body-2 text-medium-emphasis">There are no eligible learners available to enrol.</div>
-          </VCardText>
-          <VCardActions class="px-6 pb-6">
-            <VSpacer />
-            <VBtn variant="text" @click="enrolUserDialog = false">Cancel</VBtn>
-            <VBtn color="primary" :disabled="loadingLearners || !hasLearnerOptions || !enrolmentForm?.model.learner_id" :loading="enrolmentsApi.actionLoading.create" @click="enrolUser">Enrol</VBtn>
-          </VCardActions>
-        </VCard>
-      </VDialog>
+      <FormsVjsfFormDialog
+        v-model="enrolUserDialog"
+        :load-key="course.id"
+        :load-form="() => enrolmentsApi.newForm(course?.id)"
+        :save-form="enrolmentsApi.create"
+        :validate-on-submit="false"
+        title="Enrol user"
+        save-label="Enrol"
+        max-width="520"
+        @saved="loadCourseEnrolments(true)"
+      >
+        <template #before-fields="{ schema }">
+          <p v-if="schema && !schema.properties?.learner_id?.oneOf?.length" class="text-body-2 text-medium-emphasis">There are no eligible learners available to enrol.</p>
+        </template>
+      </FormsVjsfFormDialog>
 
-      <VDialog v-model="trainerDialog" max-width="520">
-        <VCard rounded="xl">
-          <VCardTitle class="pa-6 pb-2">Assign trainers</VCardTitle>
-          <VCardText class="pa-6 pt-2">
-            <VAlert v-if="trainerEditError" class="mb-4" color="error" variant="tonal">{{ trainerEditError }}</VAlert>
-            <VProgressLinear v-if="loadingTrainerForm" class="mb-4" color="primary" indeterminate />
-            <FormsVjsfForm v-else-if="trainerForm && hasTrainerOptions" v-model="trainerForm.model" :schema="trainerForm.schema" />
-            <div v-else-if="!trainerEditError" class="text-body-2 text-medium-emphasis">No trainers are available to assign.</div>
-          </VCardText>
-          <VCardActions class="px-6 pb-6">
-            <VSpacer />
-            <VBtn variant="text" @click="trainerDialog = false">Cancel</VBtn>
-            <VBtn color="primary" :disabled="loadingTrainerForm || !hasTrainerOptions || Boolean(trainerEditError)" :loading="savingTrainerAssignments" @click="saveTrainerAssignments">Save</VBtn>
-          </VCardActions>
-        </VCard>
-      </VDialog>
+      <FormsVjsfFormDialog
+        v-model="trainerDialog"
+        :load-key="editingEnrolment?.id ?? null"
+        :load-form="loadTrainerAssignments"
+        :save-form="saveTrainerAssignments"
+        :can-submit="(_, schema) => Boolean(schema.properties?.trainer_ids?.items?.oneOf?.length)"
+        title="Assign trainers"
+        save-label="Save"
+        max-width="520"
+        @saved="loadCourseEnrolments(true)"
+      >
+        <template #before-fields="{ schema }">
+          <p v-if="schema && !schema.properties?.trainer_ids?.items?.oneOf?.length" class="text-body-2 text-medium-emphasis">No trainers are available to assign.</p>
+        </template>
+      </FormsVjsfFormDialog>
 
       <VDialog v-model="activityDialog" max-width="720">
         <VCard rounded="xl">
