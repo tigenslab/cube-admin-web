@@ -11,7 +11,7 @@ import { componentIcon, componentLabel } from '~/components/course-content/block
 import { isMultipleChoice, multipleChoiceField, selectedMultipleChoiceIds } from '~/utils/multiple-choice'
 import { displayCourseUnitCode, displayCourseUnitTitle } from '~/utils/course-unit-display'
 import { displayCourseCode, displayCourseTitle } from '~/utils/course-display'
-import type { Enrolment, EnrolmentActivity, EnrolmentStatus } from '~/stores/enrolments'
+import type { Enrolment, EnrolmentActivity, EnrolmentStatus, UnitMarkForm } from '~/stores/enrolments'
 
 const route = useRoute()
 const router = useRouter()
@@ -43,17 +43,12 @@ const answerFiles = ref<Record<string, File[]>>({})
 const answerSaving = ref<Record<string, boolean>>({})
 const downloadingAttachment = ref('')
 const unitMarkDialog = ref(false)
-const unitMarkOutcome = ref<'competent' | 'not_yet_competent' | 'not_competent'>('competent')
-const unitMarkDraft = ref(false)
-const unitMarkFeedback = ref('')
+const unitMarkForm = ref<UnitMarkForm | null>(null)
+const unitMarkLoading = ref(false)
+const unitMarkError = ref('')
 const markingUnit = ref(false)
 const componentMarkFields = ref<Record<string, Record<string, unknown>>>({})
 const componentMarkSaving = ref<Record<string, boolean>>({})
-const unitMarkingOutcomes = [
-  { title: 'Competent', value: 'competent' },
-  { title: 'Not yet competent', value: 'not_yet_competent' },
-  { title: 'Not competent', value: 'not_competent' },
-]
 const isLearner = computed(() => String(session.currentRole || '').toLowerCase() === 'learner')
 const canAnswer = computed(() => Boolean(activeEnrolment.value && isLearner.value && ['new', 'in_progress'].includes(activeEnrolment.value.status || 'new')))
 const canRetry = computed(() => Boolean(activeEnrolment.value && isLearner.value && activeEnrolment.value.status === 'not_yet_competent'))
@@ -212,20 +207,37 @@ async function markComponent(component: UnitBlockComponent) {
   }
 }
 
-async function markUnit() {
+async function openUnitMarkForm() {
   if (!activeEnrolment.value || !canMark.value) return
+  unitMarkDialog.value = true
+  if (unitMarkForm.value || unitMarkLoading.value) return
+  unitMarkError.value = ''
+  unitMarkLoading.value = true
+  try {
+    const { vjsf } = await enrolmentsApi.unitMarkForm(activeEnrolment.value.id)
+    unitMarkForm.value = vjsf
+  } catch (cause) {
+    unitMarkError.value = getApiErrorMessage(cause, 'Unable to load the unit marking form.')
+  } finally {
+    unitMarkLoading.value = false
+  }
+}
+
+async function markUnit() {
+  if (!activeEnrolment.value || !canMark.value || !unitMarkForm.value?.model.outcome) return
   markingUnit.value = true
-  activityError.value = ''
+  unitMarkError.value = ''
   try {
     const result = await enrolmentsApi.markUnit(activeEnrolment.value.id, {
-      unit_id: unitId, outcome: unitMarkOutcome.value, draft: unitMarkDraft.value,
-      feedback: unitMarkFeedback.value,
+      ...unitMarkForm.value.model, unit_id: unitId,
     })
     activeEnrolment.value.status = result.status
     unitMarkDialog.value = false
     activityHistory.value = await enrolmentsApi.activities(activeEnrolment.value.id, { unit_id: unitId })
   } catch (cause) {
-    activityError.value = getApiErrorMessage(cause, 'Unable to save unit marking.')
+    const message = getApiErrorMessage(cause, 'Unable to save unit marking.')
+    if (unitMarkDialog.value) unitMarkError.value = message
+    else activityError.value = message
   } finally {
     markingUnit.value = false
   }
@@ -587,7 +599,7 @@ watch([() => route.params.version, () => route.query.version], () => {
           <VChip v-if="activeEnrolment" size="small" variant="tonal">{{ (activeEnrolment.status || 'new').replaceAll('_', ' ') }}</VChip>
           <VBtn v-if="canAnswer" color="primary" prepend-icon="mdi-send-outline" variant="flat" @click="submitUnit">Submit unit</VBtn>
           <VBtn v-if="canRetry" color="primary" prepend-icon="mdi-refresh" variant="flat" @click="startAnotherAttempt">Start another attempt</VBtn>
-          <VBtn v-if="canMark" prepend-icon="mdi-clipboard-check-outline" variant="outlined" @click="unitMarkDialog = true">Mark unit</VBtn>
+          <VBtn v-if="canMark" prepend-icon="mdi-clipboard-check-outline" variant="outlined" @click="openUnitMarkForm">Mark unit</VBtn>
         </div>
         <template v-if="activeBlock">
           <div class="workspace-heading">
@@ -704,14 +716,14 @@ watch([() => route.params.version, () => route.query.version], () => {
       <VCard rounded="xl">
         <VCardTitle class="px-6 pt-6">Mark unit</VCardTitle>
         <VCardText class="px-6">
-          <VSelect v-model="unitMarkOutcome" :items="unitMarkingOutcomes" item-title="title" item-value="value" label="Assessment outcome" variant="outlined" />
-          <VTextarea v-model="unitMarkFeedback" auto-grow label="Trainer feedback" rows="4" variant="outlined" />
-          <VCheckbox v-model="unitMarkDraft" density="compact" hide-details label="Save as draft" />
+          <VAlert v-if="unitMarkError" class="mb-4" color="error" variant="tonal">{{ unitMarkError }}</VAlert>
+          <VProgressLinear v-if="unitMarkLoading" color="primary" indeterminate />
+          <FormsVjsfForm v-if="unitMarkForm" v-model="unitMarkForm.model" :schema="unitMarkForm.schema" />
         </VCardText>
         <VCardActions class="px-6 pb-6">
           <VSpacer />
           <VBtn variant="text" @click="unitMarkDialog = false">Cancel</VBtn>
-          <VBtn color="primary" :loading="markingUnit" @click="markUnit">Save marking</VBtn>
+          <VBtn color="primary" :disabled="!unitMarkForm?.model.outcome" :loading="markingUnit" @click="markUnit">Save marking</VBtn>
         </VCardActions>
       </VCard>
     </VDialog>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Course } from '~/stores/courses'
 import type { CourseResourceItem, UnitBlockComponent } from '~/types/course-resources'
-import type { ApiFormSchema } from '~/types/api-form'
+import { pickApiFormFields, type ApiFormSchema } from '~/types/api-form'
 import CourseUnitNavigation from '~/components/course-content/CourseUnitNavigation.vue'
 import BlockComponentContent from '~/components/course-content/BlockComponentContent.vue'
 import type { CourseUnitNavigationRow } from '~/components/course-content/CourseUnitNavigation.vue'
@@ -43,6 +43,9 @@ const componentFormModel = ref<Partial<Pick<UnitBlockComponent, 'type' | 'conten
 const componentEditSchema = ref<ApiFormSchema | null>(null)
 const componentEditModel = ref<Pick<UnitBlockComponent, 'content'>>({ content: {} })
 const unitInfoDialog = ref(false)
+const unitInfoSchema = ref<ApiFormSchema | null>(null)
+const unitInfoLoading = ref(false)
+const unitInfoError = ref('')
 const courseStructureDialog = ref(false)
 const courseStructureSaving = ref(false)
 const courseStructureLoading = ref(false)
@@ -51,15 +54,16 @@ const courseStructureKind = ref<'group' | 'unit'>('group')
 const courseUnitMode = ref<'existing' | 'new'>('existing')
 const courseStructureParentId = ref<string | null>(null)
 const editingCourseGroup = ref<CourseResourceItem | null>(null)
-const availableCourseUnits = ref<CourseResourceItem[]>([])
+const courseLinkSchema = ref<ApiFormSchema | null>(null)
+const courseUnitCreateSchema = ref<ApiFormSchema | null>(null)
 const editingBlock = ref<CourseResourceItem | null>(null)
 const editingComponent = ref<UnitBlockComponent | null>(null)
 const form = reactive({ type: 'T:B', parent: '', position: '' as number | string })
-const blockForm = reactive({ title: '' })
-const unitInfoForm = reactive({ code: '', title: '' })
-const courseGroupForm = reactive({ title: '' })
-const courseUnitForm = reactive({ unit_id: '' })
-const newCourseUnitForm = reactive({ code: '', title: '' })
+const blockForm = ref({ title: '' })
+const unitInfoForm = ref({ code: '', title: '' })
+const courseGroupForm = ref({ title: '' })
+const courseUnitForm = ref({ unit_id: '' })
+const newCourseUnitForm = ref({ code: '', title: '' })
 const selectedVersion = computed(() => {
   const value = Number(route.params.version)
   return Number.isInteger(value) && value > 0 ? value : null
@@ -90,11 +94,11 @@ const flatCourseUnits = computed(() => {
   visit(courseUnits.value)
   return units
 })
-const unlinkedCourseUnits = computed(() => {
-  const linked = new Set(flatCourseUnits.value.map(row => row.unit_id).filter((id): id is string => Boolean(id)))
-  return availableCourseUnits.value
-    .filter(item => !linked.has(item.id))
-    .map(item => ({ title: `${displayCourseUnitCode(item)} — ${displayCourseUnitTitle(item)}`, value: item.id }))
+const unlinkedCourseUnits = computed(() => courseLinkSchema.value?.properties?.unit_id?.oneOf || [])
+const courseStructureSchema = computed(() => {
+  if (courseStructureKind.value === 'group') return pickApiFormFields(courseLinkSchema.value, 'title')
+  if (courseUnitMode.value === 'existing') return pickApiFormFields(courseLinkSchema.value, 'unit_id')
+  return pickApiFormFields(courseUnitCreateSchema.value, 'code', 'title')
 })
 const courseStructureParentLabel = computed(() => {
   if (!courseStructureParentId.value) return 'Course root'
@@ -124,10 +128,7 @@ const orderedBlocks = computed(() => {
   return ordered
 })
 const activeBlock = computed(() => blocks.value.find(block => block.id === activeBlockId.value) || null)
-const blockVjsfSchema = computed<ApiFormSchema | null>(() => {
-  const title = blockFormSchema.value?.properties?.content?.properties?.title
-  return title ? { type: 'object', title: 'Block details', properties: { title } } : null
-})
+const blockVjsfSchema = computed(() => pickApiFormFields(blockFormSchema.value?.properties?.content, 'title'))
 let componentsRequest = 0
 let loadRequest = 0
 let initialComponents: { blockId: string; items: UnitBlockComponent[] } | null = null
@@ -312,39 +313,50 @@ async function openAddCourseStructure(kind: 'group' | 'unit', parentId: string |
   courseStructureKind.value = kind
   courseStructureParentId.value = parentId
   courseStructureError.value = ''
-  courseGroupForm.title = ''
-  courseUnitForm.unit_id = ''
-  newCourseUnitForm.code = ''
-  newCourseUnitForm.title = ''
-  courseUnitMode.value = 'existing'
-  availableCourseUnits.value = []
+  courseLinkSchema.value = null
+  courseUnitCreateSchema.value = null
+  courseUnitMode.value = 'new'
   courseStructureDialog.value = true
-
-  if (kind === 'unit') {
-    courseStructureLoading.value = true
-    try {
-      const result = await unitsApi.list(courseId)
-      availableCourseUnits.value = result.items
-      courseUnitForm.unit_id = unlinkedCourseUnits.value[0]?.value || ''
+  courseStructureLoading.value = true
+  try {
+    const [{ vjsf }, unitForm] = await Promise.all([
+      courseUnitsApi.newForm(courseId, kind === 'unit'),
+      kind === 'unit' ? unitsApi.newForm(courseId) : null,
+    ])
+    courseLinkSchema.value = vjsf.schema
+    courseGroupForm.value = { title: vjsf.model.title || '' }
+    courseUnitForm.value = { unit_id: vjsf.model.unit_id || '' }
+    if (unitForm) {
+      courseUnitCreateSchema.value = unitForm.vjsf.schema
+      newCourseUnitForm.value = { code: unitForm.vjsf.model.code || '', title: unitForm.vjsf.model.title || '' }
       courseUnitMode.value = unlinkedCourseUnits.value.length ? 'existing' : 'new'
-    } catch (cause) {
-      courseUnitMode.value = 'new'
-      courseStructureError.value = getApiErrorMessage(cause, 'Unable to load available units.')
-    } finally {
-      courseStructureLoading.value = false
     }
+  } catch (cause) {
+    courseStructureError.value = getApiErrorMessage(cause, 'Unable to load the course structure form.')
+  } finally {
+    courseStructureLoading.value = false
   }
 }
 
-function editCourseGroup(row: CourseUnitNavigationRow) {
+async function editCourseGroup(row: CourseUnitNavigationRow) {
   const group = courseUnitItems.value.find(item => item.id === row.id)
   if (!group) return
   editingCourseGroup.value = group
   courseStructureKind.value = 'group'
   courseStructureParentId.value = group.ancestry?.split('/').filter(Boolean).at(-1) || null
-  courseGroupForm.title = group.title || ''
   courseStructureError.value = ''
+  courseLinkSchema.value = null
   courseStructureDialog.value = true
+  courseStructureLoading.value = true
+  try {
+    const { vjsf } = await courseUnitsApi.editForm(courseId, group.id)
+    courseLinkSchema.value = vjsf.schema
+    courseGroupForm.value = { title: vjsf.model.title || '' }
+  } catch (cause) {
+    courseStructureError.value = getApiErrorMessage(cause, 'Unable to load the group form.')
+  } finally {
+    courseStructureLoading.value = false
+  }
 }
 
 function courseStructureAncestry(parentId: string | null) {
@@ -355,7 +367,7 @@ function courseStructureAncestry(parentId: string | null) {
 }
 
 async function saveCourseStructure() {
-  if (courseStructureSaving.value) return
+  if (courseStructureSaving.value || courseStructureLoading.value || !courseStructureSchema.value) return
   courseStructureSaving.value = true
   courseStructureError.value = ''
   try {
@@ -368,7 +380,7 @@ async function saveCourseStructure() {
       const savedGroup = await courseUnitsApi.save(courseId, {
         ...(!editingCourseGroup.value ? { type: 'G' } : {}),
         ...(!editingCourseGroup.value ? { package_id: course.value.package_id } : {}),
-        title: courseGroupForm.title,
+        title: courseGroupForm.value.title,
         ancestry,
         position,
       }, editingCourseGroup.value?.id)
@@ -381,11 +393,11 @@ async function saveCourseStructure() {
       const unitId = courseUnitMode.value === 'new'
         ? (await unitsApi.save(courseId, {
             package_id: course.value.package_id,
-            code: newCourseUnitForm.code,
-            title: newCourseUnitForm.title,
+            code: newCourseUnitForm.value.code,
+            title: newCourseUnitForm.value.title,
             content: {},
           })).id
-        : courseUnitForm.unit_id
+        : courseUnitForm.value.unit_id
 
       await courseUnitsApi.save(courseId, {
         type: 'U',
@@ -463,7 +475,7 @@ async function openBlockEditor(block: CourseResourceItem | null = null, defaults
     parent: block?.ancestry ?? defaults.parent ?? '',
     position: block?.position ?? '',
   })
-  blockForm.title = String(block?.content?.title ?? block?.metadata?.title ?? block?.title ?? defaults.title ?? '')
+  blockForm.value.title = String(block?.content?.title ?? block?.metadata?.title ?? block?.title ?? defaults.title ?? '')
   dialog.value = true
 }
 
@@ -478,25 +490,35 @@ function addBlockSubtype(kind: 'Theory' | 'Assessment', subtype: 'Group' | 'Sect
   openBlockEditor(null, { type, title, parent: parentPath })
 }
 
-function openUnitInfo() {
-  unitInfoForm.code = unit.value?.code || ''
-  unitInfoForm.title = unit.value?.title || ''
+async function openUnitInfo() {
+  unitInfoError.value = ''
+  unitInfoSchema.value = null
+  unitInfoLoading.value = true
   unitInfoDialog.value = true
+  try {
+    const { vjsf } = await unitsApi.editForm(courseId, unitId.value)
+    unitInfoSchema.value = pickApiFormFields(vjsf.schema, 'code', 'title')
+    unitInfoForm.value = { code: vjsf.model.code || '', title: vjsf.model.title || '' }
+  } catch (cause) {
+    unitInfoError.value = getApiErrorMessage(cause, 'Unable to load the unit form.')
+  } finally {
+    unitInfoLoading.value = false
+  }
 }
 
 async function saveUnitInfo() {
-  if (!unit.value || unitInfoSaving.value || !unitInfoForm.code.trim() || !unitInfoForm.title.trim()) return
+  if (!unit.value || unitInfoSaving.value || !unitInfoForm.value.code?.trim() || !unitInfoForm.value.title?.trim()) return
   unitInfoSaving.value = true
-  error.value = ''
+  unitInfoError.value = ''
   try {
     unit.value = await unitsApi.save(courseId, {
-      code: unitInfoForm.code.trim(),
-      title: unitInfoForm.title.trim(),
+      code: unitInfoForm.value.code.trim(),
+      title: unitInfoForm.value.title.trim(),
       content: unit.value.content,
     }, unitId.value)
     unitInfoDialog.value = false
   } catch (cause) {
-    error.value = getApiErrorMessage(cause, 'Unable to update unit information.')
+    unitInfoError.value = getApiErrorMessage(cause, 'Unable to update unit information.')
   } finally {
     unitInfoSaving.value = false
   }
@@ -548,14 +570,14 @@ function selectBlock(blockId: string) {
 }
 
 async function saveBlock() {
-  if (saving.value || !blockForm.title.trim()) return
+  if (saving.value || !blockForm.value.title?.trim()) return
   saving.value = true
   error.value = ''
   try {
     const data = {
       ...(!editingBlock.value ? { type: form.type } : {}),
       ancestry: form.parent,
-      content: { ...editingBlock.value?.content, ...(blockForm.title.trim() ? { title: blockForm.title.trim() } : {}) },
+      content: { ...editingBlock.value?.content, title: blockForm.value.title.trim() },
       ...(form.position !== '' ? { position: Number(form.position) } : {}),
     }
     const saved = await unitBlocksApi.save(courseId, unitId.value, data, editingBlock.value?.id)
@@ -995,13 +1017,14 @@ watch(
     <VCard rounded="xl">
       <VCardTitle class="pa-6 pb-2">Edit unit Info</VCardTitle>
       <VCardText class="pa-6 pt-2">
-        <VTextField v-model="unitInfoForm.code" class="mb-3" label="Unit code" required />
-        <VTextField v-model="unitInfoForm.title" label="Unit title" required />
+        <VAlert v-if="unitInfoError" class="mb-4" color="error" variant="tonal">{{ unitInfoError }}</VAlert>
+        <VProgressLinear v-if="unitInfoLoading" color="primary" indeterminate />
+        <FormsVjsfForm v-if="unitInfoSchema" v-model="unitInfoForm" :schema="unitInfoSchema" />
       </VCardText>
       <VCardActions class="pa-6 pt-0">
         <VSpacer />
         <VBtn :disabled="unitInfoSaving" variant="text" @click="unitInfoDialog = false">Cancel</VBtn>
-        <VBtn color="primary" :loading="unitInfoSaving" @click="saveUnitInfo">Save changes</VBtn>
+        <VBtn color="primary" :disabled="!unitInfoSchema" :loading="unitInfoSaving" @click="saveUnitInfo">Save changes</VBtn>
       </VCardActions>
     </VCard>
   </VDialog>
@@ -1015,30 +1038,22 @@ watch(
         <VAlert v-if="courseStructureError" class="mb-4" color="error" density="compact" variant="tonal">{{ courseStructureError }}</VAlert>
         <div class="mb-4 text-body-2 text-medium-emphasis">{{ editingCourseGroup ? 'Group location:' : 'Adding under:' }} <strong>{{ courseStructureParentLabel }}</strong></div>
         <VProgressLinear v-if="courseStructureLoading" class="mb-4" color="primary" indeterminate />
-        <VTextField v-if="courseStructureKind === 'group'" v-model="courseGroupForm.title" label="Group name" />
-        <template v-else>
+        <template v-if="courseStructureKind === 'unit' && !courseStructureLoading">
           <VRadioGroup v-model="courseUnitMode" class="mb-2" inline>
             <VRadio label="Select existing unit" value="existing" :disabled="!unlinkedCourseUnits.length" />
             <VRadio label="Create new unit" value="new" />
           </VRadioGroup>
-          <VSelect
-            v-if="courseUnitMode === 'existing'"
-            v-model="courseUnitForm.unit_id"
-            :items="unlinkedCourseUnits"
-            item-title="title"
-            item-value="value"
-            label="Unit"
-          />
-          <template v-else>
-            <VTextField v-model="newCourseUnitForm.code" class="mb-3" label="Unit code" />
-            <VTextField v-model="newCourseUnitForm.title" label="Unit title" />
-          </template>
+        </template>
+        <template v-if="courseStructureSchema && !courseStructureLoading">
+          <FormsVjsfForm v-if="courseStructureKind === 'group'" v-model="courseGroupForm" :schema="courseStructureSchema" />
+          <FormsVjsfForm v-else-if="courseUnitMode === 'existing'" v-model="courseUnitForm" :schema="courseStructureSchema" />
+          <FormsVjsfForm v-else v-model="newCourseUnitForm" :schema="courseStructureSchema" />
         </template>
       </VCardText>
       <VCardActions class="pa-6 pt-0">
         <VSpacer />
         <VBtn :disabled="courseStructureSaving" variant="text" @click="courseStructureDialog = false">Cancel</VBtn>
-        <VBtn color="primary" :disabled="courseStructureLoading" :loading="courseStructureSaving" @click="saveCourseStructure">
+        <VBtn color="primary" :disabled="courseStructureLoading || !courseStructureSchema" :loading="courseStructureSaving" @click="saveCourseStructure">
           {{ editingCourseGroup ? 'Save group' : 'Add' }}
         </VBtn>
       </VCardActions>

@@ -69,11 +69,11 @@ export const useCoursesStore = defineStore('courses', () => {
   }
 
   async function editForm(id: string) {
-    return request(() => api<{ vjsf: { schema: Record<string, unknown>; model: Partial<Course> } }>(`/courses/${id}/edit`), 'Unable to load the course form.', `edit_${id}`)
+    return request(() => api<{ vjsf: { schema: ApiFormSchema; model: Partial<Course> } }>(`/courses/${id}/edit`), 'Unable to load the course form.', `edit_${id}`)
   }
 
   async function newForm(packageId?: string) {
-    return request(() => api<{ vjsf: { schema: ApiFormSchema; model: Partial<Course> & { package_id?: string; level?: number } } }>('/courses/new', {
+    return request(() => api<{ packageType?: string; vjsf: { schema: ApiFormSchema; model: Partial<Course> } }>('/courses/new', {
       query: packageId ? { package_id: packageId } : undefined,
     }), 'Unable to load the course form.', 'new')
   }

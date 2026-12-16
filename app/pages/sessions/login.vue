@@ -1,18 +1,37 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
+import { h } from 'vue'
+import { VBtn } from 'vuetify/components'
 
 definePageMeta({ layout: 'auth' })
 
 const session = useSessionStore()
 const { error, lastAction } = storeToRefs(session)
-const password = ref('')
+const form = ref({ username: session.username, password: '' })
+const { data: forms, error: formError } = useSessionForms()
 const showPassword = ref(false)
+const formOptions = computed(() => ({
+  context: { showPassword: showPassword.value },
+  vjsfSlots: {
+    passwordVisibility: ({ inputId, showLabel, hideLabel }: { inputId: string; showLabel: string; hideLabel: string }) => h(VBtn, {
+      'aria-controls': inputId,
+      'aria-label': showPassword.value ? hideLabel : showLabel,
+      icon: showPassword.value ? 'mdi-eye-off-outline' : 'mdi-eye-outline',
+      density: 'compact',
+      type: 'button',
+      variant: 'text',
+      onClick: () => { showPassword.value = !showPassword.value },
+    }),
+  },
+}))
 
 async function login() {
+  if (!forms.value?.login || session.loading) return
+  session.username = form.value.username || ''
   try {
     await session.login({
       username: session.username,
-      password: password.value
+      password: form.value.password
     })
     await navigateTo(session.pendingChallenge ? '/sessions/new-password' : '/')
   } catch {
@@ -33,40 +52,13 @@ async function login() {
     </VAlert>
 
     <VForm class="mt-8" @submit.prevent="login">
-      <SessionsFormField id="username" v-model="session.username" autocomplete="username" density="comfortable" label="Username" placeholder="Enter your username" prepend-icon="mdi-account-outline" />
-      <div class="mt-2">
-        <div class="d-flex align-center justify-space-between">
-          <label class="text-body-2 font-weight-medium" for="password">Password</label>
-          <NuxtLink class="text-primary text-body-2 font-weight-medium" to="/sessions/forgot-password">Forgot password?</NuxtLink>
-        </div>
-        <VTextField
-          id="password"
-          v-model="password"
-          autocomplete="current-password"
-          class="mt-2"
-          density="comfortable"
-          placeholder="Enter your password"
-          prepend-inner-icon="mdi-lock-outline"
-          required
-          rounded="lg"
-          :type="showPassword ? 'text' : 'password'"
-          variant="outlined"
-        >
-          <template #append-inner>
-            <VBtn
-              :aria-label="showPassword ? 'Hide password' : 'Show password'"
-              aria-controls="password"
-              :icon="showPassword ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
-              density="compact"
-              type="button"
-              variant="text"
-              @click.stop="showPassword = !showPassword"
-            />
-          </template>
-        </VTextField>
+      <FormsVjsfForm v-if="forms?.login" v-model="form" :schema="forms.login" :options="formOptions" />
+      <VAlert v-else-if="formError" color="error" variant="tonal">Unable to load the sign-in form.</VAlert>
+      <div class="text-end">
+        <NuxtLink class="text-primary text-body-2 font-weight-medium" to="/sessions/forgot-password">Forgot password?</NuxtLink>
       </div>
 
-      <VBtn :loading="session.loading" block class="mt-4" color="primary" size="large" type="submit">Sign in</VBtn>
+      <VBtn :disabled="!forms?.login || !form.username || !form.password" :loading="session.loading" block class="mt-4" color="primary" size="large" type="submit">Sign in</VBtn>
     </VForm>
 
     <div class="text-center text-body-2 text-medium-emphasis mt-8">Need an account? <NuxtLink class="text-primary font-weight-medium" to="/sessions/set_password">Contact an administrator</NuxtLink></div>

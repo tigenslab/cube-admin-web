@@ -42,12 +42,12 @@ export const useGroupsStore = defineStore('groups', () => {
     return response.item
   }
 
-  async function newForm() {
-    return request(() => api<{ vjsf: GroupForm }>('/groups/new'), 'Unable to load the group form.', 'new')
+  async function newForm(type?: GroupType) {
+    return request(() => api<{ vjsf: GroupForm }>('/groups/new', { query: { type } }), 'Unable to load the group form.', 'new')
   }
 
-  async function editForm(id: string) {
-    return request(() => api<{ vjsf: GroupForm }>(`/groups/${encodeURIComponent(id)}/edit`), 'Unable to load the group form.', `edit_${id}`)
+  async function editForm(id: string, type?: GroupType) {
+    return request(() => api<{ vjsf: GroupForm }>(`/groups/${encodeURIComponent(id)}/edit`, { query: { type } }), 'Unable to load the group form.', `edit_${id}`)
   }
 
   async function create(data: GroupInput) {

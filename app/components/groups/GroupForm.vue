@@ -1,88 +1,67 @@
 <script setup lang="ts">
-import type { Course } from '~/stores/courses'
+import type { ApiFormSchema } from '~/types/api-form'
 import type { GroupInput, GroupType } from '~/stores/groups'
-import type { User } from '~/stores/users'
 
 const props = withDefaults(defineProps<{
+  groupId?: string
   modelValue?: Partial<GroupInput>
   loading?: boolean
   submitLabel?: string
-}>(), {
-  loading: false,
-  submitLabel: 'Save group',
-})
-const emit = defineEmits<{
-  submit: [value: GroupInput]
-  cancel: []
-}>()
+}>(), { loading: false, submitLabel: 'Save group' })
+const emit = defineEmits<{ submit: [value: GroupInput]; cancel: [] }>()
 
-const users = useUsersStore()
-const courses = useCoursesStore()
-const form = reactive<GroupInput>({
-  title: props.modelValue?.title || '',
-  description: props.modelValue?.description || '',
-  type: props.modelValue?.type || 'user',
-  group_items: [...(props.modelValue?.group_items || [])],
-})
-const options = ref<{ title: string; value: string }[]>([])
-const loadingOptions = ref(false)
+const groups = useGroupsStore()
+const form = ref<GroupInput>({ title: '', description: '', type: 'user', group_items: [] })
+const schema = ref<ApiFormSchema | null>(null)
+const schemaType = ref<GroupType>()
+const loadingOptions = ref(true)
 const optionsError = ref('')
 const validationError = ref('')
-const groupTypes = [
-  { title: 'Users', value: 'user' },
-  { title: 'Courses', value: 'course' },
-]
+let formRequest = 0
 
-watch(() => props.modelValue, (value) => {
-  if (!value) return
-  form.title = value.title || ''
-  form.description = value.description || ''
-  form.type = value.type || 'user'
-  form.group_items = [...(value.group_items || [])]
-}, { immediate: true })
-
-watch(() => form.type, async (type, previousType) => {
-  if (previousType && type !== previousType) form.group_items = []
-  await loadOptions(type)
-}, { immediate: true })
-
-function userTitle(user: User) {
-  return [user.first_name, user.last_name].filter(Boolean).join(' ') || user.username || user.email || String(user.id)
-}
-
-function courseTitle(course: Course) {
-  return [course.code, course.title].filter(Boolean).join(' — ') || course.id
-}
-
-async function loadOptions(type: GroupType) {
+async function loadSchema(type?: GroupType, initialize = false) {
+  const request = ++formRequest
   loadingOptions.value = true
   optionsError.value = ''
   try {
-    if (type === 'user') {
-      const values = await users.index()
-      options.value = values.map(user => ({ title: userTitle(user), value: String(user.id) }))
-    } else {
-      const values = await courses.search()
-      options.value = values.map(course => ({ title: courseTitle(course), value: String(course.id) }))
-    }
+    const { vjsf } = props.groupId ? await groups.editForm(props.groupId, type) : await groups.newForm(type)
+    if (request !== formRequest) return
+    schemaType.value = type || vjsf.model.type
+    schema.value = vjsf.schema
+    if (initialize) form.value = { ...vjsf.model, ...props.modelValue }
   } catch (cause) {
-    optionsError.value = getApiErrorMessage(cause, `Unable to load ${type} group items.`)
+    if (request === formRequest) optionsError.value = getApiErrorMessage(cause, 'Unable to load the group form.')
   } finally {
-    loadingOptions.value = false
+    if (request === formRequest) loadingOptions.value = false
   }
 }
+onMounted(() => loadSchema(props.modelValue?.type, true))
+watch(() => form.value.type, type => {
+  if (type === schemaType.value) {
+    optionsError.value = ''
+    if (loadingOptions.value) {
+      formRequest++
+      loadingOptions.value = false
+    }
+    return
+  }
+  if (!type) return
+  form.value.group_items = []
+  void loadSchema(type)
+})
 
 function submit() {
+  if (!schema.value || loadingOptions.value || optionsError.value || props.loading) return
   validationError.value = ''
-  if (!form.title.trim()) {
+  if (!form.value.title?.trim()) {
     validationError.value = 'Enter a group title.'
     return
   }
   emit('submit', {
-    title: form.title.trim(),
-    description: form.description.trim(),
-    type: form.type,
-    group_items: [...new Set(form.group_items.map(String).filter(Boolean))],
+    title: form.value.title.trim(),
+    description: (form.value.description || '').trim(),
+    type: form.value.type,
+    group_items: [...new Set((form.value.group_items || []).map(String).filter(Boolean))],
   })
 }
 </script>
@@ -91,28 +70,10 @@ function submit() {
   <VForm @submit.prevent="submit">
     <VAlert v-if="validationError" class="mb-4" color="error" variant="tonal">{{ validationError }}</VAlert>
     <VAlert v-if="optionsError" class="mb-4" color="error" variant="tonal">{{ optionsError }}</VAlert>
-    <VTextField v-model="form.title" class="mb-3" label="Title" maxlength="200" required variant="outlined" />
-    <VTextarea v-model="form.description" class="mb-3" label="Description" maxlength="5000" rows="3" variant="outlined" />
-    <VSelect v-model="form.type" :items="groupTypes" item-title="title" item-value="value" label="Group type" variant="outlined" />
-    <VAutocomplete
-      v-model="form.group_items"
-      :items="options"
-      :loading="loadingOptions"
-      :disabled="loadingOptions || Boolean(optionsError)"
-      item-title="title"
-      item-value="value"
-      :label="form.type === 'user' ? 'Users in group' : 'Courses in group'"
-      chips
-      closable-chips
-      multiple
-      variant="outlined"
-    />
-    <div v-if="!loadingOptions && !optionsError && !options.length" class="text-body-2 text-medium-emphasis mb-4">
-      No {{ form.type === 'user' ? 'users' : 'courses' }} are available in this account.
-    </div>
+    <FormsVjsfForm v-if="schema" v-model="form" :schema="schema" />
     <div class="d-flex justify-end ga-2 mt-4">
       <VBtn variant="text" @click="emit('cancel')">Cancel</VBtn>
-      <VBtn color="primary" :loading="loading" :disabled="loading || loadingOptions || Boolean(optionsError)" type="submit">{{ submitLabel }}</VBtn>
+      <VBtn color="primary" :loading="loading" :disabled="!schema || loading || loadingOptions || Boolean(optionsError)" type="submit">{{ submitLabel }}</VBtn>
     </div>
   </VForm>
 </template>

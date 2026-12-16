@@ -49,22 +49,7 @@ async function openCourseDialog() {
   await vjsfDialog.showDialog({
     title: 'Create course',
     loadKey: currentPackageId,
-    loadForm: async () => {
-      const response = await coursesStore.newForm(currentPackageId)
-      const schema = response.vjsf.schema
-      return {
-        vjsf: {
-          schema: {
-            ...schema,
-            properties: {
-              ...schema.properties,
-              ...(schema.properties?.package_id ? { package_id: { ...schema.properties.package_id, const: currentPackageId, readOnly: true } } : {}),
-            },
-          },
-          model: { ...response.vjsf.model, package_id: currentPackageId },
-        },
-      }
-    },
+    loadForm: () => coursesStore.newForm(currentPackageId),
     saveForm: async (model: Record<string, unknown>) => {
       const created = await coursesStore.create({
         package_id: currentPackageId,

@@ -7,8 +7,10 @@ export const useCourseUnitsStore = defineStore('course-units', () => {
   const { api, loading, error, request } = useApiActions('Unable to load course units.')
   const collection = (courseId: string) => `/courses/${encodeURIComponent(courseId)}/course_units`
 
-  function newForm(courseId: string) {
-    return request(() => api<{ vjsf: ApiNewForm<CourseResourceInput> }>(`${collection(courseId)}/new`), 'Unable to load the course unit form.')
+  function newForm(courseId: string, includeUnitOptions = false) {
+    return request(() => api<{ vjsf: ApiNewForm<CourseResourceInput> }>(`${collection(courseId)}/new`, {
+      query: includeUnitOptions ? { include_unit_options: 'true' } : undefined,
+    }), 'Unable to load the course unit form.')
   }
 
   function editForm(courseId: string, id: string) {

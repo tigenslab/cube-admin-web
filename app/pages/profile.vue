@@ -1,25 +1,25 @@
 <script setup lang="ts">
 const session = useSessionStore()
-const email = ref(session.user?.email ?? '')
-const phone = ref(session.user?.phone ?? '')
-const firstName = ref('')
-const lastName = ref('')
+const { data: forms, error: formError } = useSessionForms()
+const emailForm = ref({ email: session.user?.email ?? '' })
+const phoneForm = ref({ phone: session.user?.phone ?? '' })
+const profileForm = ref({ first_name: '', last_name: '' })
 const profileSaving = ref(false)
 const loading = ref(true)
 const error = ref('')
-const verificationCode = ref('')
+const emailVerification = ref({ code: '' })
 const verificationSent = ref(false)
-const phoneVerificationCode = ref('')
+const phoneVerification = ref({ code: '' })
 const phoneVerificationSent = ref(false)
 const message = ref('')
 
 onMounted(async () => {
   try {
     const user = await session.loadProfile()
-    email.value = user.email ?? ''
-    phone.value = user.phone ?? ''
-    firstName.value = user.first_name ?? ''
-    lastName.value = user.last_name ?? ''
+    emailForm.value.email = user.email ?? ''
+    phoneForm.value.phone = user.phone ?? ''
+    profileForm.value.first_name = user.first_name ?? ''
+    profileForm.value.last_name = user.last_name ?? ''
   } catch (cause) {
     error.value = getApiErrorMessage(cause, 'Unable to load your profile.')
   } finally {
@@ -31,7 +31,7 @@ async function requestEmailVerification() {
   message.value = ''
   verificationSent.value = false
   try {
-    await session.requestEmailVerification(email.value)
+    await session.requestEmailVerification(emailForm.value.email)
     verificationSent.value = true
     message.value = 'A verification code was sent to your new email address.'
   } catch (error) {
@@ -43,7 +43,7 @@ async function updateProfile() {
   message.value = ''
   profileSaving.value = true
   try {
-    await session.updateProfile({ first_name: firstName.value, last_name: lastName.value })
+    await session.updateProfile({ first_name: profileForm.value.first_name, last_name: profileForm.value.last_name })
     message.value = 'Your profile has been updated.'
   } catch (cause) {
     message.value = getApiErrorMessage(cause, 'Unable to update your profile.')
@@ -54,7 +54,7 @@ async function updateProfile() {
 
 async function verifyEmail() {
   try {
-    await session.confirmEmailVerification(verificationCode.value)
+    await session.confirmEmailVerification(emailVerification.value.code)
     message.value = 'Your email address has been updated.'
     verificationSent.value = false
   } catch (error) {
@@ -64,7 +64,7 @@ async function verifyEmail() {
 
 async function requestPhoneVerification() {
   try {
-    await session.requestPhoneVerification(phone.value)
+    await session.requestPhoneVerification(phoneForm.value.phone)
     phoneVerificationSent.value = true
     message.value = 'A verification code was sent to your phone number.'
   } catch (error) {
@@ -74,7 +74,7 @@ async function requestPhoneVerification() {
 
 async function verifyPhone() {
   try {
-    await session.confirmPhoneVerification(phoneVerificationCode.value)
+    await session.confirmPhoneVerification(phoneVerification.value.code)
     phoneVerificationSent.value = false
     message.value = 'Your phone number has been verified.'
   } catch (error) {
@@ -95,23 +95,22 @@ async function verifyPhone() {
         <VCard class="pa-6" rounded="lg">
           <h2 class="text-h6">Account details</h2>
           <VProgressLinear v-if="loading" class="mt-5" color="primary" indeterminate />
-          <template v-else>
-            <VTextField :model-value="[firstName, lastName].filter(Boolean).join(' ') || session.userUsername" class="mt-5" label="Name" readonly variant="outlined" />
-            <VTextField v-model="firstName" label="First name" variant="outlined" />
-            <VTextField v-model="lastName" class="mt-4" label="Last name" variant="outlined" />
-            <VBtn class="mt-2" color="primary" :loading="profileSaving" @click="updateProfile">Save profile</VBtn>
-            <VTextField v-model="email" label="Email" type="email" variant="outlined" />
-            <VTextField v-model="phone" class="mt-4" label="Phone" type="tel" variant="outlined" />
+          <VAlert v-else-if="formError" class="mt-4" color="error" variant="tonal">Unable to load profile forms.</VAlert>
+          <template v-else-if="forms">
+            <FormsVjsfForm v-if="forms.profile" v-model="profileForm" :schema="forms.profile" class="mt-5" />
+            <VBtn class="mt-2" color="primary" :loading="profileSaving" :disabled="!forms.profile" @click="updateProfile">Save profile</VBtn>
+            <FormsVjsfForm v-if="forms.email" v-model="emailForm" :schema="forms.email" class="mt-4" />
+            <VBtn color="primary" :disabled="!forms.email || !emailForm.email" @click="requestEmailVerification">Update email</VBtn>
+            <FormsVjsfForm v-if="forms.phone" v-model="phoneForm" :schema="forms.phone" class="mt-4" />
+            <VBtn color="primary" :disabled="!forms.phone || !phoneForm.phone" @click="requestPhoneVerification">Update phone</VBtn>
           </template>
-          <VBtn class="mt-2" color="primary" @click="requestEmailVerification">Update email</VBtn>
-          <VBtn class="mt-2 ml-2" color="primary" @click="requestPhoneVerification">Update phone</VBtn>
           <VAlert v-if="message" class="mt-4" density="compact" variant="tonal">{{ message }}</VAlert>
-          <div v-if="verificationSent" class="mt-4">
-            <VTextField v-model="verificationCode" label="Email verification code" placeholder="Enter verification code" variant="outlined" />
+          <div v-if="verificationSent && forms?.verification" class="mt-4">
+            <FormsVjsfForm v-model="emailVerification" :schema="forms.verification" />
             <VBtn class="mt-2" @click="verifyEmail">Verify email</VBtn>
           </div>
-          <div v-if="phoneVerificationSent" class="mt-4">
-            <VTextField v-model="phoneVerificationCode" label="Phone verification code" placeholder="Enter verification code" variant="outlined" />
+          <div v-if="phoneVerificationSent && forms?.verification" class="mt-4">
+            <FormsVjsfForm v-model="phoneVerification" :schema="forms.verification" />
             <VBtn class="mt-2" @click="verifyPhone">Verify phone</VBtn>
           </div>
         </VCard>

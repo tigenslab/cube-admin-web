@@ -2,10 +2,11 @@
 definePageMeta({ layout: 'auth' })
 
 const session = useSessionStore()
-const password = ref('')
-const confirmation = ref('')
+const { data: forms, error: formError } = useSessionForms()
+const form = ref({ password: '', password_confirmation: '' })
 
 function setPassword() {
+  if (!forms.value?.newPassword) return
   session.setPassword()
 }
 </script>
@@ -19,10 +20,10 @@ function setPassword() {
       Your password has been set. You can now sign in.
     </VAlert>
 
+    <VAlert v-if="formError" class="mt-6" color="error" variant="tonal">Unable to load the password form.</VAlert>
     <VForm class="mt-8" @submit.prevent="setPassword">
-      <SessionsFormField id="new-password" v-model="password" density="comfortable" hint="Use at least 8 characters." label="New password" persistent-hint prepend-icon="mdi-lock-outline" type="password" />
-      <SessionsFormField id="confirm-password" v-model="confirmation" container-class="mt-5" density="comfortable" label="Confirm password" placeholder="Repeat your password" prepend-icon="mdi-lock-check-outline" type="password" />
-      <VBtn block class="mt-4" color="primary" size="large" type="submit">Set password</VBtn>
+      <FormsVjsfForm v-if="forms?.newPassword" v-model="form" :schema="forms.newPassword" />
+      <VBtn :disabled="!forms?.newPassword" block class="mt-4" color="primary" size="large" type="submit">Set password</VBtn>
     </VForm>
   </div>
 </template>

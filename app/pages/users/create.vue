@@ -1,21 +1,21 @@
 <script setup lang="ts">
 import type { ApiFormSchema } from '~/types/api-form'
 
-const store = useUsersApi(); const form = reactive({ username: '', email: '', first_name: '', last_name: '', phone: '', roles: [] as string[], password: '' })
+const store = useUsersApi(); const form = ref({ username: '', email: '', first_name: '', last_name: '', phone: '', roles: [] as string[], password: '' })
 const error = ref(''); const loadingForm = ref(true)
 const formSchema = ref<ApiFormSchema | null>(null)
 onMounted(async () => {
   try {
     const { vjsf } = await store.newForm()
     formSchema.value = vjsf.schema
-    Object.assign(form, vjsf.model)
+    Object.assign(form.value, vjsf.model)
   } catch (cause) {
     error.value = getApiErrorMessage(cause, 'Unable to load the user form.')
   } finally {
     loadingForm.value = false
   }
 })
-async function submit() { try { await store.create(form); await navigateTo('/users') } catch (e) { error.value = getApiErrorMessage(e, 'Unable to create user.') } }
+async function submit() { try { await store.create(form.value); await navigateTo('/users') } catch (e) { error.value = getApiErrorMessage(e, 'Unable to create user.') } }
 </script>
 <template>
   <VContainer>

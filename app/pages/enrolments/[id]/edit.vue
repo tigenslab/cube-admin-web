@@ -4,7 +4,7 @@ import type { ApiFormSchema } from '~/types/api-form'
 const route = useRoute()
 const router = useRouter()
 const store = useEnrolmentsApi()
-const form = reactive({ trainer_ids: [] as string[] })
+const form = ref({ trainer_ids: [] as string[] })
 const schema = ref<ApiFormSchema | null>(null)
 const loadingForm = ref(true)
 const error = ref('')
@@ -14,7 +14,7 @@ onMounted(async () => {
   try {
     const { vjsf } = await store.editForm(id)
     schema.value = vjsf.schema
-    form.trainer_ids = vjsf.model.trainer_ids || []
+    form.value.trainer_ids = vjsf.model.trainer_ids || []
   } catch (cause) {
     error.value = getApiErrorMessage(cause, 'Unable to load trainer assignments.')
   } finally {
@@ -25,7 +25,7 @@ onMounted(async () => {
 async function submit() {
   error.value = ''
   try {
-    await store.updateTrainers(id, form.trainer_ids)
+    await store.updateTrainers(id, form.value.trainer_ids)
     await router.push('/enrolments')
   } catch (cause) {
     error.value = getApiErrorMessage(cause, 'Unable to update trainers.')

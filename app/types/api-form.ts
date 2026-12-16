@@ -18,6 +18,14 @@ export interface ApiFormSchema {
   properties?: Record<string, ApiFormFieldSchema>
 }
 
+export function pickApiFormFields(schema: ApiFormSchema | null | undefined, ...fields: string[]): ApiFormSchema | null {
+  const properties = fields.flatMap(key => {
+    const field = schema?.properties?.[key]
+    return field ? [[key, field] as const] : []
+  })
+  return properties.length === fields.length ? { type: 'object', properties: Object.fromEntries(properties) } : null
+}
+
 export interface ApiNewForm<T = Record<string, unknown>> {
   schema: ApiFormSchema
   model: T

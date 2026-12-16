@@ -5,21 +5,22 @@ definePageMeta({ layout: 'auth' })
 
 const session = useSessionStore()
 const { error } = storeToRefs(session)
-const password = ref('')
-const confirmation = ref('')
+const { data: forms, error: formError } = useSessionForms()
+const form = ref({ password: '', password_confirmation: '' })
 
 onMounted(() => {
   if (!session.pendingChallenge) navigateTo('/sessions/login')
 })
 
 async function submit() {
-  if (password.value !== confirmation.value) {
+  if (!forms.value?.newPassword) return
+  if (form.value.password !== form.value.password_confirmation) {
     session.error = 'Passwords do not match.'
     return
   }
 
   try {
-    await session.completeNewPassword(password.value)
+    await session.completeNewPassword(form.value.password)
     await navigateTo('/')
   } catch {
     // The store exposes the request failure through session.error.
@@ -35,11 +36,10 @@ async function submit() {
       {{ error }}
     </VAlert>
 
+    <VAlert v-if="formError" class="mt-6" color="error" variant="tonal">Unable to load the password form.</VAlert>
     <VForm class="mt-8" @submit.prevent="submit">
-      <SessionsFormField id="new-password" v-model="password" hint="Use at least 8 characters." label="New password" persistent-hint prepend-icon="mdi-lock-outline" type="password" />
-      <SessionsFormField id="confirm-password" v-model="confirmation" container-class="mt-5" label="Confirm password" prepend-icon="mdi-lock-check-outline" type="password" />
-
-      <VBtn :loading="session.loading" block class="mt-4" color="primary" size="large" type="submit">Set password</VBtn>
+      <FormsVjsfForm v-if="forms?.newPassword" v-model="form" :schema="forms.newPassword" />
+      <VBtn :disabled="!forms?.newPassword" :loading="session.loading" block class="mt-4" color="primary" size="large" type="submit">Set password</VBtn>
     </VForm>
   </div>
 </template>

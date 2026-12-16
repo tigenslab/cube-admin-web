@@ -1,10 +1,9 @@
 <script setup lang="ts">
 definePageMeta({ layout: 'auth' })
 
-const username = ref('')
-const confirmationCode = ref('')
-const password = ref('')
-const passwordConfirmation = ref('')
+const { data: forms, error: formError } = useSessionForms()
+const requestForm = ref({ username: '' })
+const resetForm = ref({ confirmation_code: '', password: '', password_confirmation: '' })
 const loading = ref(false)
 const error = ref<string | null>(null)
 const codeSent = ref(false)
@@ -12,11 +11,12 @@ const completed = ref(false)
 const session = useSessionStore()
 
 async function submit() {
+  if (!forms.value?.forgot || !requestForm.value.username || loading.value) return
   loading.value = true
   error.value = null
 
   try {
-    await session.requestPasswordReset(username.value)
+    await session.requestPasswordReset(requestForm.value.username)
     codeSent.value = true
   } catch (cause) {
     error.value = getApiErrorMessage(cause, 'Unable to process your request. Please try again.')
@@ -26,7 +26,8 @@ async function submit() {
 }
 
 async function resetPassword() {
-  if (password.value !== passwordConfirmation.value) {
+  if (!forms.value?.reset || loading.value) return
+  if (resetForm.value.password !== resetForm.value.password_confirmation) {
     error.value = 'Passwords do not match.'
     return
   }
@@ -35,10 +36,10 @@ async function resetPassword() {
   error.value = null
   try {
     await session.resetPassword({
-      username: username.value,
-      confirmation_code: confirmationCode.value,
-      password: password.value,
-      password_confirmation: passwordConfirmation.value
+      username: requestForm.value.username,
+      confirmation_code: resetForm.value.confirmation_code,
+      password: resetForm.value.password,
+      password_confirmation: resetForm.value.password_confirmation
     })
     completed.value = true
   } catch (cause) {
@@ -54,24 +55,22 @@ async function resetPassword() {
     <VBtn class="mb-6" prepend-icon="mdi-arrow-left" size="small" to="/sessions/login" variant="text">Back to sign in</VBtn>
     <SessionsPageHeading description="Enter your username and we’ll help you reset your password." eyebrow="ACCOUNT RECOVERY" title="Forgot password?" />
 
-    <VAlert v-if="error" class="mt-6" color="error" density="compact" icon="mdi-alert-circle-outline" variant="tonal">
-      {{ error }}
+    <VAlert v-if="error || formError" class="mt-6" color="error" density="compact" icon="mdi-alert-circle-outline" variant="tonal">
+      {{ error || 'Unable to load the password form.' }}
     </VAlert>
     <VAlert v-else-if="completed" class="mt-6" color="success" density="compact" icon="mdi-check-circle-outline" variant="tonal">
       Your password has been reset. You can now sign in.
     </VAlert>
 
     <VForm v-if="!codeSent" class="mt-8" @submit.prevent="submit">
-      <SessionsFormField id="username" v-model="username" density="comfortable" label="Username" placeholder="Enter your username" prepend-icon="mdi-account-outline" />
-      <VBtn :loading="loading" block class="mt-4" color="primary" size="large" type="submit">Send reset instructions</VBtn>
+      <FormsVjsfForm v-if="forms?.forgot" v-model="requestForm" :schema="forms.forgot" />
+      <VBtn :disabled="!forms?.forgot || !requestForm.username" :loading="loading" block class="mt-4" color="primary" size="large" type="submit">Send reset instructions</VBtn>
     </VForm>
 
     <VForm v-else-if="!completed" class="mt-8" @submit.prevent="resetPassword">
-      <SessionsFormField id="confirmation-code" v-model="confirmationCode" density="comfortable" hint="Enter the six-digit code sent by Cognito." label="Confirmation code" persistent-hint placeholder="Enter confirmation code" prepend-icon="mdi-numeric" />
-      <SessionsFormField id="new-password" v-model="password" container-class="mt-5" density="comfortable" hint="Use at least 8 characters." label="New password" persistent-hint prepend-icon="mdi-lock-outline" type="password" />
-      <SessionsFormField id="confirm-password" v-model="passwordConfirmation" container-class="mt-5" label="Confirm new password" prepend-icon="mdi-lock-check-outline" type="password" />
+      <FormsVjsfForm v-if="forms?.reset" v-model="resetForm" :schema="forms.reset" />
 
-      <VBtn :loading="loading" block class="mt-4" color="primary" size="large" type="submit">Reset password</VBtn>
+      <VBtn :disabled="!forms?.reset || !resetForm.confirmation_code || !resetForm.password || !resetForm.password_confirmation" :loading="loading" block class="mt-4" color="primary" size="large" type="submit">Reset password</VBtn>
     </VForm>
   </div>
 </template>

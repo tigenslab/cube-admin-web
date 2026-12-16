@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import type { ApiFormSchema } from '~/types/api-form'
+import type { ApiFormSchema, ApiNewForm } from '~/types/api-form'
 import { useApiActions } from '~/composables/useApiActions'
 
 export interface EnrolmentPerson {
@@ -24,6 +24,7 @@ export interface Enrolment {
   learner_id: string
   trainer_ids: string[]
   status: EnrolmentStatus
+  status_form?: ApiNewForm<{ status: EnrolmentStatus }> | null
   course?: EnrolmentCourse | null
   learner?: EnrolmentPerson | null
   trainers?: EnrolmentPerson[]
@@ -57,6 +58,11 @@ export interface EnrolmentForm {
   }
 }
 
+export interface UnitMarkForm {
+  schema: ApiFormSchema
+  model: { outcome: 'competent' | 'not_yet_competent' | 'not_competent'; draft: boolean; feedback?: string }
+}
+
 function normalizeTrainerIds(value: unknown): string[] {
   const ids = Array.isArray(value) ? value : value == null || value === '' ? [] : [value]
   return [...new Set(ids.map(String).filter(Boolean))]
@@ -71,8 +77,8 @@ export const useEnrolmentsStore = defineStore('enrolments', () => {
     return enrolments.value
   }
 
-  async function newForm() {
-    return request(() => api<{ vjsf: EnrolmentForm }>('/enrolments/new'), 'Unable to load the enrolment form.', 'new')
+  async function newForm(courseId?: string) {
+    return request(() => api<{ vjsf: EnrolmentForm }>('/enrolments/new', { query: { course_id: courseId } }), 'Unable to load the enrolment form.', 'new')
   }
 
   async function editForm(id: string) {
@@ -136,7 +142,11 @@ export const useEnrolmentsStore = defineStore('enrolments', () => {
     return request(() => api(`/enrolments/${encodeURIComponent(id)}/mark-component`, { method: 'POST', body: data }), 'Unable to save component marking.', `mark_component_${id}`)
   }
 
-  async function markUnit(id: string, data: { unit_id: string; outcome: 'competent' | 'not_yet_competent' | 'not_competent'; draft: boolean; feedback?: string }) {
+  function unitMarkForm(id: string) {
+    return request(() => api<{ vjsf: UnitMarkForm }>(`/enrolments/${encodeURIComponent(id)}/mark-unit`), 'Unable to load the marking form.')
+  }
+
+  async function markUnit(id: string, data: { unit_id: string } & UnitMarkForm['model']) {
     const result = await request(() => api<{ status: EnrolmentStatus }>(`/enrolments/${encodeURIComponent(id)}/mark-unit`, { method: 'POST', body: data }), 'Unable to save unit marking.', `mark_unit_${id}`)
     const index = enrolments.value.findIndex(item => item.id === id)
     if (index !== -1) enrolments.value[index] = { ...enrolments.value[index], status: result.status }
@@ -148,5 +158,5 @@ export const useEnrolmentsStore = defineStore('enrolments', () => {
     enrolments.value = enrolments.value.filter(item => item.id !== id)
   }
 
-  return { enrolments, loading, actionLoading, error, search, newForm, editForm, create, updateTrainers, activities, recordActivity, downloadAnswerAttachment, changeStatus, markComponent, markUnit, remove }
+  return { enrolments, loading, actionLoading, error, search, newForm, editForm, create, updateTrainers, activities, recordActivity, downloadAnswerAttachment, changeStatus, markComponent, unitMarkForm, markUnit, remove }
 })

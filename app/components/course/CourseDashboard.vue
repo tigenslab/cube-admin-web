@@ -2,7 +2,7 @@
 import CourseViewer from '~/components/course/CourseViewer.vue'
 import CourseEditor from '~/components/course/CourseEditor.vue'
 import type { Course, CourseOutlineSnapshot } from '~/stores/courses'
-import type { Enrolment, EnrolmentActivity, EnrolmentStatus } from '~/stores/enrolments'
+import type { Enrolment, EnrolmentActivity, EnrolmentForm, EnrolmentStatus } from '~/stores/enrolments'
 import type { Group } from '~/stores/groups'
 import { displayCourseTitle } from '~/utils/course-display'
 
@@ -34,15 +34,13 @@ const loadedEnrolmentsFor = ref('')
 let enrolmentsRequest: Promise<void> | null = null
 const enrolUserDialog = ref(false)
 const loadingLearners = ref(false)
-const learnerOptions = ref<{ title: string; value: string }[]>([])
-const trainerOptions = ref<{ title: string; value: string }[]>([])
-const selectedLearnerId = ref('')
-const selectedTrainerIds = ref<string[]>([])
+const enrolmentForm = ref<EnrolmentForm | null>(null)
+const hasLearnerOptions = computed(() => Boolean(enrolmentForm.value?.schema.properties?.learner_id?.oneOf?.length))
 const enrolUserError = ref('')
 const trainerDialog = ref(false)
 const editingEnrolment = ref<Enrolment | null>(null)
-const editingTrainerOptions = ref<{ title: string; value: string }[]>([])
-const editingTrainerIds = ref<string[]>([])
+const trainerForm = ref<EnrolmentForm | null>(null)
+const hasTrainerOptions = computed(() => Boolean(trainerForm.value?.schema.properties?.trainer_ids?.items?.oneOf?.length))
 const loadingTrainerForm = ref(false)
 const savingTrainerAssignments = ref(false)
 const trainerEditError = ref('')
@@ -51,17 +49,8 @@ const activityTarget = ref<Enrolment | null>(null)
 const activityItems = ref<EnrolmentActivity[]>([])
 const activityLoading = ref(false)
 const activityError = ref('')
-const enrolmentStatuses: EnrolmentStatus[] = ['new', 'in_progress', 'submitted', 'marking_pending', 'not_yet_competent', 'not_competent', 'draft_not_competent', 'competent', 'draft_competent', 'max_attempts_exceeded']
-const enrolmentTransitions: Record<EnrolmentStatus, EnrolmentStatus[]> = {
-  new: ['in_progress', 'submitted', 'max_attempts_exceeded'],
-  in_progress: ['submitted', 'max_attempts_exceeded'],
-  submitted: ['in_progress', 'marking_pending', 'not_yet_competent', 'not_competent', 'draft_not_competent', 'competent', 'draft_competent', 'max_attempts_exceeded'],
-  marking_pending: ['in_progress', 'submitted', 'not_yet_competent', 'not_competent', 'draft_not_competent', 'competent', 'draft_competent', 'max_attempts_exceeded'],
-  not_yet_competent: ['in_progress', 'submitted', 'marking_pending', 'max_attempts_exceeded'],
-  not_competent: [], draft_not_competent: ['submitted', 'competent', 'not_competent', 'not_yet_competent', 'in_progress'],
-  competent: [], draft_competent: ['submitted', 'competent', 'not_competent', 'not_yet_competent', 'in_progress'], max_attempts_exceeded: [],
-}
-const enrolmentStatusOptions = enrolmentStatuses.map(value => ({ title: value.replaceAll('_', ' '), value }))
+const statusFormRevisions = ref<Record<string, number>>({})
+const savingEnrolmentStatus = ref<Record<string, boolean>>({})
 const canEnrolUser = computed(() => Boolean(
   session.permissions.Enrolment?.includes('create') || session.permissions.all?.includes('manage'),
 ))
@@ -100,34 +89,19 @@ function personName(person?: Enrolment['learner']) {
   return [person.first_name, person.last_name].filter(Boolean).join(' ') || person.username || person.email || 'Unnamed user'
 }
 
-function statusOptions(item: Enrolment) {
-  const current = (item.status || 'new') as EnrolmentStatus
-  const transitions = enrolmentTransitions[current] || []
-  const role = String(session.currentRole || '').toLowerCase()
-  const choices = role === 'learner'
-    ? transitions.filter(status => ['in_progress', 'submitted'].includes(status))
-    : role === 'trainer'
-      ? transitions.filter(status => ['in_progress', 'submitted', 'marking_pending', 'max_attempts_exceeded'].includes(status))
-      : transitions
-  return [{ title: current.replaceAll('_', ' '), value: current }, ...enrolmentStatusOptions.filter(option => choices.includes(option.value))]
-}
-
-function canChangeStatus(item: Enrolment) {
-  const role = String(session.currentRole || '').toLowerCase()
-  const userId = String(session.user?.id || '')
-  return Boolean(item.permissions?.update
-    || (role === 'learner' && String(item.learner_id) === userId)
-    || (role === 'trainer' && item.trainer_ids.some(id => String(id) === userId)))
-}
-
-async function updateEnrolmentStatus(item: Enrolment, status: EnrolmentStatus) {
-  if (status === (item.status || 'new')) return
+async function updateEnrolmentStatus(item: Enrolment, form: Record<string, unknown>) {
+  const status = form.status as EnrolmentStatus | undefined
+  if (!status || status === (item.status || 'new') || savingEnrolmentStatus.value[item.id]) return
+  savingEnrolmentStatus.value[item.id] = true
   usersError.value = ''
   try {
     const updated = await enrolmentsApi.changeStatus(item.id, status)
     courseEnrolments.value = courseEnrolments.value.map(current => current.id === updated.id ? { ...current, ...updated } : current)
   } catch (cause) {
     usersError.value = getApiErrorMessage(cause, 'Unable to update enrolment status.')
+    statusFormRevisions.value[item.id] = (statusFormRevisions.value[item.id] || 0) + 1
+  } finally {
+    savingEnrolmentStatus.value[item.id] = false
   }
 }
 
@@ -157,25 +131,6 @@ async function trackCourseView(courseId: string) {
   } catch {
     // Course browsing should not fail if optional activity tracking is unavailable.
   }
-}
-
-function trainerIdsFromSelection(value: unknown): string[] {
-  const ids = Array.isArray(value) ? value : value == null || value === '' ? [] : [value]
-  return [...new Set(ids.map(String).filter(Boolean))]
-}
-
-function updateSelectedTrainer(trainerId: string, selected: unknown) {
-  const ids = new Set(selectedTrainerIds.value)
-  if (selected === true) ids.add(trainerId)
-  else ids.delete(trainerId)
-  selectedTrainerIds.value = [...ids]
-}
-
-function updateEditingTrainer(trainerId: string, selected: unknown) {
-  const ids = new Set(editingTrainerIds.value)
-  if (selected === true) ids.add(trainerId)
-  else ids.delete(trainerId)
-  editingTrainerIds.value = [...ids]
 }
 
 async function loadCourseEnrolments(force = false) {
@@ -216,23 +171,10 @@ async function openEnrolUserDialog() {
   enrolUserDialog.value = true
   loadingLearners.value = true
   enrolUserError.value = ''
-  selectedLearnerId.value = ''
-  selectedTrainerIds.value = []
-  learnerOptions.value = []
-  trainerOptions.value = []
+  enrolmentForm.value = null
   try {
-    await loadCourseEnrolments()
-    const { vjsf } = await enrolmentsApi.newForm()
-    const enrolledIds = new Set(courseEnrolments.value.map(item => String(item.learner_id)))
-    const options = vjsf.schema.properties?.learner_id?.oneOf || []
-    learnerOptions.value = options
-      .filter(option => option.const != null && !enrolledIds.has(String(option.const)))
-      .map(option => ({ title: option.title || String(option.const), value: String(option.const) }))
-    const trainerChoices = vjsf.schema.properties?.trainer_ids?.items?.oneOf || []
-    trainerOptions.value = trainerChoices
-      .filter(option => option.const != null)
-      .map(option => ({ title: option.title || String(option.const), value: String(option.const) }))
-    selectedLearnerId.value = learnerOptions.value[0]?.value || ''
+    const courseId = course.value?.id
+    if (courseId) enrolmentForm.value = (await enrolmentsApi.newForm(courseId)).vjsf
   } catch (cause) {
     enrolUserError.value = getApiErrorMessage(cause, 'Unable to load available learners.')
   } finally {
@@ -241,13 +183,14 @@ async function openEnrolUserDialog() {
 }
 
 async function enrolUser() {
-  if (!course.value || !selectedLearnerId.value) return
+  const learnerId = enrolmentForm.value?.model.learner_id
+  if (!course.value || !enrolmentForm.value || !learnerId || !hasLearnerOptions.value) return
   enrolUserError.value = ''
   try {
     await enrolmentsApi.create({
       course_id: String(course.value.id),
-      learner_id: selectedLearnerId.value,
-      trainer_ids: trainerIdsFromSelection(selectedTrainerIds.value),
+      learner_id: learnerId,
+      trainer_ids: enrolmentForm.value.model.trainer_ids || [],
     })
     enrolUserDialog.value = false
     await loadCourseEnrolments(true)
@@ -273,16 +216,9 @@ async function openTrainerAssignment(item: Enrolment) {
   trainerDialog.value = true
   loadingTrainerForm.value = true
   trainerEditError.value = ''
-  editingTrainerOptions.value = []
-  editingTrainerIds.value = []
+  trainerForm.value = null
   try {
-    const { vjsf } = await enrolmentsApi.editForm(item.id)
-    const trainerField = vjsf.schema.properties?.trainer_ids
-    const choices = trainerField?.items?.oneOf || []
-    editingTrainerOptions.value = choices
-      .filter(option => option.const != null)
-      .map(option => ({ title: option.title || String(option.const), value: String(option.const) }))
-    editingTrainerIds.value = (vjsf.model.trainer_ids || []).map(String)
+    trainerForm.value = (await enrolmentsApi.editForm(item.id)).vjsf
   } catch (cause) {
     trainerEditError.value = getApiErrorMessage(cause, 'Unable to load trainer assignments.')
   } finally {
@@ -291,11 +227,11 @@ async function openTrainerAssignment(item: Enrolment) {
 }
 
 async function saveTrainerAssignments() {
-  if (!editingEnrolment.value) return
+  if (!editingEnrolment.value || !trainerForm.value) return
   savingTrainerAssignments.value = true
   trainerEditError.value = ''
   try {
-    await enrolmentsApi.updateTrainers(editingEnrolment.value.id, editingTrainerIds.value)
+    await enrolmentsApi.updateTrainers(editingEnrolment.value.id, trainerForm.value.model.trainer_ids || [])
     trainerDialog.value = false
     await loadCourseEnrolments(true)
   } catch (cause) {
@@ -455,15 +391,13 @@ onBeforeUnmount(() => { dashboardRequest++ })
                   </td>
                   <td>{{ item.created_at ? new Date(item.created_at).toLocaleDateString() : '—' }}</td>
                   <td>
-                    <VSelect
-                      v-if="canChangeStatus(item)"
-                      :model-value="item.status || 'new'"
-                      :items="statusOptions(item)"
+                    <FormsVjsfForm
+                      v-if="item.status_form"
+                      :key="`${item.status}:${statusFormRevisions[item.id] || 0}`"
+                      :model-value="item.status_form.model"
+                      :schema="item.status_form.schema"
+                      :options="{ readOnly: savingEnrolmentStatus[item.id] }"
                       class="enrolment-status-select"
-                      density="compact"
-                      hide-details
-                      item-title="title"
-                      item-value="value"
                       @update:model-value="updateEnrolmentStatus(item, $event)"
                     />
                     <VChip v-else size="small" variant="tonal">{{ (item.status || 'new').replaceAll('_', ' ') }}</VChip>
@@ -526,38 +460,13 @@ onBeforeUnmount(() => { dashboardRequest++ })
           <VCardText class="pa-6 pt-2">
             <VAlert v-if="enrolUserError" class="mb-4" color="error" variant="tonal">{{ enrolUserError }}</VAlert>
             <VProgressLinear v-if="loadingLearners" class="mb-4" color="primary" indeterminate />
-            <VSelect
-              v-else-if="learnerOptions.length"
-              v-model="selectedLearnerId"
-              :items="learnerOptions"
-              item-title="title"
-              item-value="value"
-              label="Learner"
-              variant="outlined"
-            />
+            <FormsVjsfForm v-else-if="enrolmentForm && hasLearnerOptions" v-model="enrolmentForm.model" :schema="enrolmentForm.schema" />
             <div v-else-if="!enrolUserError" class="text-body-2 text-medium-emphasis">There are no eligible learners available to enrol.</div>
-            <div v-if="!loadingLearners && trainerOptions.length" class="mt-3">
-              <div class="d-flex align-center justify-space-between mb-1">
-                <div class="text-subtitle-2">Assign trainers</div>
-                <div class="text-caption text-medium-emphasis">{{ selectedTrainerIds.length }} selected</div>
-              </div>
-              <div class="trainer-choice-list">
-                <VCheckbox
-                  v-for="trainer in trainerOptions"
-                  :key="trainer.value"
-                  :model-value="selectedTrainerIds.includes(trainer.value)"
-                  :label="trainer.title"
-                  density="compact"
-                  hide-details
-                  @update:model-value="updateSelectedTrainer(trainer.value, $event)"
-                />
-              </div>
-            </div>
           </VCardText>
           <VCardActions class="px-6 pb-6">
             <VSpacer />
             <VBtn variant="text" @click="enrolUserDialog = false">Cancel</VBtn>
-            <VBtn color="primary" :disabled="loadingLearners || !selectedLearnerId" :loading="enrolmentsApi.actionLoading.create" @click="enrolUser">Enrol</VBtn>
+            <VBtn color="primary" :disabled="loadingLearners || !hasLearnerOptions || !enrolmentForm?.model.learner_id" :loading="enrolmentsApi.actionLoading.create" @click="enrolUser">Enrol</VBtn>
           </VCardActions>
         </VCard>
       </VDialog>
@@ -568,29 +477,13 @@ onBeforeUnmount(() => { dashboardRequest++ })
           <VCardText class="pa-6 pt-2">
             <VAlert v-if="trainerEditError" class="mb-4" color="error" variant="tonal">{{ trainerEditError }}</VAlert>
             <VProgressLinear v-if="loadingTrainerForm" class="mb-4" color="primary" indeterminate />
-            <div v-else-if="editingTrainerOptions.length">
-              <div class="d-flex align-center justify-space-between mb-1">
-                <div class="text-subtitle-2">Trainers</div>
-                <div class="text-caption text-medium-emphasis">{{ editingTrainerIds.length }} selected</div>
-              </div>
-              <div class="trainer-choice-list">
-                <VCheckbox
-                  v-for="trainer in editingTrainerOptions"
-                  :key="trainer.value"
-                  :model-value="editingTrainerIds.includes(trainer.value)"
-                  :label="trainer.title"
-                  density="compact"
-                  hide-details
-                  @update:model-value="updateEditingTrainer(trainer.value, $event)"
-                />
-              </div>
-            </div>
+            <FormsVjsfForm v-else-if="trainerForm && hasTrainerOptions" v-model="trainerForm.model" :schema="trainerForm.schema" />
             <div v-else-if="!trainerEditError" class="text-body-2 text-medium-emphasis">No trainers are available to assign.</div>
           </VCardText>
           <VCardActions class="px-6 pb-6">
             <VSpacer />
             <VBtn variant="text" @click="trainerDialog = false">Cancel</VBtn>
-            <VBtn color="primary" :disabled="loadingTrainerForm || !editingTrainerOptions.length || Boolean(trainerEditError)" :loading="savingTrainerAssignments" @click="saveTrainerAssignments">Save</VBtn>
+            <VBtn color="primary" :disabled="loadingTrainerForm || !hasTrainerOptions || Boolean(trainerEditError)" :loading="savingTrainerAssignments" @click="saveTrainerAssignments">Save</VBtn>
           </VCardActions>
         </VCard>
       </VDialog>
@@ -624,5 +517,4 @@ onBeforeUnmount(() => { dashboardRequest++ })
 <style scoped>
 .version-select { min-width: 180px; }
 .enrolment-status-select { min-width: 175px; }
-.trainer-choice-list { max-height: 240px; overflow-y: auto; }
 </style>

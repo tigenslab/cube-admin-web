@@ -9,7 +9,7 @@ export const useUnitsStore = defineStore('units', () => {
   const collection = (courseId: string) => `/courses/${encodeURIComponent(courseId)}/units`
 
   function editForm(courseId: string, id: string) {
-    return request(() => api<{ vjsf: { schema: Record<string, unknown>; model: Partial<CourseResourceInput> } }>(`${collection(courseId)}/${encodeURIComponent(id)}/edit`), 'Unable to load the unit form.')
+    return request(() => api<{ vjsf: ApiNewForm<CourseResourceInput> }>(`${collection(courseId)}/${encodeURIComponent(id)}/edit`), 'Unable to load the unit form.')
   }
 
   function workspace(courseId: string, id: string, blockId: string | null, includeStructure: boolean) {

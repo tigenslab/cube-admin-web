@@ -2,23 +2,23 @@
 definePageMeta({ layout: 'auth' })
 
 const session = useSessionStore()
-const currentPassword = ref('')
-const password = ref('')
-const confirmation = ref('')
+const { data: forms, error: formError } = useSessionForms()
+const form = ref({ current_password: '', new_password: '', password_confirmation: '' })
 const error = ref<string | null>(null)
 
 async function changePassword() {
+  if (!forms.value?.changePassword) return
   error.value = null
-  if (password.value !== confirmation.value) {
+  if (form.value.new_password !== form.value.password_confirmation) {
     error.value = 'New passwords do not match.'
     return
   }
 
   try {
-    await session.changePassword(currentPassword.value, password.value, confirmation.value)
-    currentPassword.value = ''
-    password.value = ''
-    confirmation.value = ''
+    await session.changePassword(form.value.current_password, form.value.new_password, form.value.password_confirmation)
+    form.value.current_password = ''
+    form.value.new_password = ''
+    form.value.password_confirmation = ''
   } catch (cause) {
     error.value = getApiErrorMessage(cause, 'Unable to change your password. Please try again.')
   }
@@ -35,11 +35,10 @@ async function changePassword() {
       Your password has been updated.
     </VAlert>
 
+    <VAlert v-if="formError" class="mt-6" color="error" variant="tonal">Unable to load the password form.</VAlert>
     <VForm class="mt-8" @submit.prevent="changePassword">
-      <SessionsFormField id="current-password" v-model="currentPassword" density="comfortable" label="Current password" placeholder="Enter your current password" prepend-icon="mdi-lock-outline" type="password" />
-      <SessionsFormField id="changed-password" v-model="password" container-class="mt-5" density="comfortable" hint="Use at least 8 characters." label="New password" persistent-hint prepend-icon="mdi-lock-outline" type="password" />
-      <SessionsFormField id="changed-confirmation" v-model="confirmation" container-class="mt-5" density="comfortable" label="Confirm new password" placeholder="Repeat your new password" prepend-icon="mdi-lock-check-outline" type="password" />
-      <VBtn :loading="session.loading" block class="mt-4" color="primary" size="large" type="submit">Update password</VBtn>
+      <FormsVjsfForm v-if="forms?.changePassword" v-model="form" :schema="forms.changePassword" />
+      <VBtn :disabled="!forms?.changePassword" :loading="session.loading" block class="mt-4" color="primary" size="large" type="submit">Update password</VBtn>
     </VForm>
   </div>
 </template>

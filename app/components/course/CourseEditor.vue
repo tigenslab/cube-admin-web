@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import type { Course } from '~/stores/courses'
 import type { CourseResourceItem } from '~/types/course-resources'
-import type { ApiFormSchema } from '~/types/api-form'
+import { pickApiFormFields, type ApiFormSchema } from '~/types/api-form'
 import type { CatalogueBlockTitle, CatalogueCourseContent, CatalogueOutlineRow, CatalogueUnitSnapshot } from '~/stores/catalogue'
 import CatalogueOutline from '~/components/CatalogueOutline.vue'
-import { displayCourseUnitCode, displayCourseUnitTitle } from '~/utils/course-unit-display'
 const props = defineProps<{ embedded?: boolean; courseId?: string; initialCourse?: Course }>()
 const emit = defineEmits<{
   courseUpdated: [course: Course]
@@ -92,43 +91,18 @@ function flattenCatalogueOutline(rows: CatalogueOutlineRow[], ancestry = '', res
   }
   return result
 }
-const availableUnits = computed(() => {
-  const linked = new Set(outline.value.filter(item => item.type === 'U').map(item => item.unit_id))
-  return units.value.filter(unit => !linked.has(unit.id)).map(unit => ({
-    title: `${displayCourseUnitCode(unit)} — ${displayCourseUnitTitle(unit)}`,
-    value: unit.id,
-  }))
-})
+const availableUnits = computed(() => courseUnitFormSchema.value?.properties?.unit_id?.oneOf || [])
 const addParentLabel = computed(() => {
   if (!addParentGroupId.value) return 'Course root'
   const parent = outline.value.find(item => item.id === addParentGroupId.value)
   return parent?.title || parent?.code || 'Selected group'
 })
 const addVjsfSchema = computed<ApiFormSchema | null>(() => {
-  if (addKind.value === 'group') {
-    const title = courseUnitFormSchema.value?.properties?.title
-    return title ? { type: 'object', title: 'Group details', properties: { title } } : null
-  }
+  if (addKind.value === 'group') return pickApiFormFields(courseUnitFormSchema.value, 'title')
   if (addUnitMode.value === 'existing') {
-    const unitId = courseUnitFormSchema.value?.properties?.unit_id
-    return unitId ? {
-      type: 'object',
-      title: 'Select a unit',
-      properties: {
-        unit_id: {
-          ...unitId,
-          oneOf: availableUnits.value.map(({ title, value }) => ({ const: value, title })),
-        },
-      },
-    } : null
+    return availableUnits.value.length ? pickApiFormFields(courseUnitFormSchema.value, 'unit_id') : null
   }
-  const code = unitCreateFormSchema.value?.properties?.code
-  const title = unitCreateFormSchema.value?.properties?.title
-  return code && title ? {
-    type: 'object',
-    title: 'New unit details',
-    properties: { code, title },
-  } : null
+  return pickApiFormFields(unitCreateFormSchema.value, 'code', 'title')
 })
 async function deleteOutlineItem(item: CourseResourceItem) {
   const isGroup = item.type === 'G'
@@ -219,6 +193,8 @@ async function submit() {
 async function loadAddFormSchemas() {
   addFormLoading.value = true
   addError.value = ''
+  courseUnitFormSchema.value = null
+  unitCreateFormSchema.value = null
   try {
     if (editingGroup.value) {
       const { vjsf } = await courseUnitsApi.editForm(courseId, editingGroup.value.id)
@@ -228,13 +204,14 @@ async function loadAddFormSchemas() {
       return
     }
     const [courseUnitForm, unitForm] = await Promise.all([
-      courseUnitsApi.newForm(courseId),
+      courseUnitsApi.newForm(courseId, true),
       unitsApi.newForm(courseId),
     ])
     courseUnitFormSchema.value = courseUnitForm.vjsf.schema
     unitCreateFormSchema.value = unitForm.vjsf.schema
     groupForm.title = String(courseUnitForm.vjsf.model.title || '')
-    existingUnitForm.unit_id = addUnitIdForNewForm()
+    existingUnitForm.unit_id = courseUnitForm.vjsf.model.unit_id || ''
+    addUnitMode.value = availableUnits.value.length ? 'existing' : 'create'
     newUnitForm.code = String(unitForm.vjsf.model.code || '')
     newUnitForm.title = String(unitForm.vjsf.model.title || '')
   } catch (cause) {
@@ -242,10 +219,6 @@ async function loadAddFormSchemas() {
   } finally {
     addFormLoading.value = false
   }
-}
-
-function addUnitIdForNewForm() {
-  return availableUnits.value[0]?.value || ''
 }
 
 async function openAddDialog() {
@@ -284,12 +257,11 @@ async function editGroup(groupId: string) {
   addError.value = ''
   addDialog.value = true
   await loadAddFormSchemas()
-  groupForm.title = editingGroup.value?.title || ''
 }
 
 async function addToCourse() {
-  if (adding.value) return
-  if (addKind.value === 'group' && !groupForm.title.trim()) {
+  if (adding.value || addFormLoading.value || !addVjsfSchema.value) return
+  if (addKind.value === 'group' && !groupForm.title?.trim()) {
     addError.value = 'Enter a group name.'
     return
   }
@@ -297,7 +269,7 @@ async function addToCourse() {
     addError.value = 'Select a unit to add.'
     return
   }
-  if (addKind.value === 'unit' && addUnitMode.value === 'create' && (!newUnitForm.code.trim() || !newUnitForm.title.trim())) {
+  if (addKind.value === 'unit' && addUnitMode.value === 'create' && (!newUnitForm.code?.trim() || !newUnitForm.title?.trim())) {
     addError.value = 'Enter a code and title for the new unit.'
     return
   }

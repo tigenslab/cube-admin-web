@@ -1,16 +1,12 @@
 import type { Course } from '~/stores/courses'
-
-interface CourseEditForm {
-  schema: Record<string, unknown>
-  model: Partial<Course>
-}
+import type { ApiNewForm } from '~/types/api-form'
 
 export function useCourseEditModel() {
   const coursesStore = useCoursesStore()
   const { courses } = storeToRefs(coursesStore)
   const courseId = ref('')
   const courseTitle = ref('')
-  const form = ref<CourseEditForm | null>(null)
+  const form = ref<ApiNewForm<Partial<Course>> | null>(null)
   const loading = ref(false)
   const saving = ref(false)
   const error = ref('')

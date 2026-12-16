@@ -3,7 +3,7 @@ import type { ApiFormSchema } from '~/types/api-form'
 
 const store = useNotificationsStore()
 const router = useRouter()
-const form = reactive({ user_id: '', type: '' as NotificationType, message: '' })
+const form = ref({ user_id: '', type: '' as NotificationType, message: '' })
 const formSchema = ref<ApiFormSchema | null>(null)
 const loadingForm = ref(true)
 const error = ref('')
@@ -11,7 +11,7 @@ onMounted(async () => {
   try {
     const { vjsf } = await store.createForm()
     formSchema.value = vjsf.schema
-    Object.assign(form, vjsf.model)
+    Object.assign(form.value, vjsf.model)
   } catch (cause) {
     error.value = getApiErrorMessage(cause, 'Unable to load the notification form.')
   } finally {
@@ -21,9 +21,9 @@ onMounted(async () => {
 
 async function submit() {
   try {
-    const message = JSON.parse(form.message)
+    const message = JSON.parse(form.value.message)
     if (!message || typeof message !== 'object' || Array.isArray(message)) throw new Error('Message must be a JSON object.')
-    await store.create({ user_id: form.user_id.trim(), type: form.type, message })
+    await store.create({ user_id: form.value.user_id.trim(), type: form.value.type, message })
     await router.push('/notifications/create')
   } catch (cause) {
     error.value = cause instanceof SyntaxError ? 'Message must contain valid JSON.' : getApiErrorMessage(cause, 'Unable to create notification.')

@@ -1,64 +1,44 @@
 <script setup lang="ts">
-import type { CoursePackage } from '~/stores/packages'
 import type { ApiFormSchema } from '~/types/api-form'
 
 const coursesStore = useCoursesStore()
-const packagesApi = usePackagesStore()
 const route = useRoute()
 const router = useRouter()
-const packages = ref<CoursePackage[]>([])
 const packagesLoading = ref(true)
 const formLoading = ref(false)
 const formSchema = ref<ApiFormSchema | null>(null)
 const packageSelectionSchema = ref<ApiFormSchema | null>(null)
 const formPackageId = ref('')
+const packageType = ref<string>()
 const form = ref<{ package_id: string; title: string; code: string; level?: number }>({ package_id: '', title: '', code: '' })
 const submitting = ref(false)
 const error = ref<string | null>(null)
 
-const selectedPackage = computed(() => packages.value.find(item => item.id === form.value.package_id) || null)
-const vjsfSchema = computed<ApiFormSchema | null>(() => {
-  if (selectedPackage.value && formPackageId.value === selectedPackage.value.id && formSchema.value) {
-    return {
-      ...formSchema.value,
-      properties: {
-        ...formSchema.value.properties,
-        package_id: { ...formSchema.value.properties?.package_id, const: selectedPackage.value.id, readOnly: true },
-      },
-    }
-  }
-  const schema = packageSelectionSchema.value
-  if (!schema) return null
-  return {
-    ...schema,
-    properties: {
-      ...schema.properties,
-      package_id: {
-        ...schema.properties?.package_id,
-        oneOf: packages.value.map(item => ({ const: item.id, title: `${item.title} (${item.type})` })),
-      },
-    },
-  }
-})
+const packageOptions = computed(() => packageSelectionSchema.value?.properties?.package_id?.oneOf || [])
 
 let formRequest = 0
-watch(selectedPackage, async (item) => {
+watch(() => form.value.package_id, async (id) => {
+  if (id && formPackageId.value === id) return
   const request = ++formRequest
   formPackageId.value = ''
-  if (!item) {
+  packageType.value = undefined
+  if (!id || !packageOptions.value.some(option => option.const === id)) {
     formSchema.value = packageSelectionSchema.value
+    formLoading.value = false
     return
   }
 
   formLoading.value = true
   error.value = null
   try {
-    const { vjsf } = await coursesStore.newForm(item.id)
+    const result = await coursesStore.newForm(id)
     if (request !== formRequest) return
+    const { vjsf } = result
+    packageType.value = result.packageType
     formSchema.value = vjsf.schema
-    formPackageId.value = item.id
+    formPackageId.value = id
     form.value = {
-      package_id: item.id,
+      package_id: id,
       title: '',
       code: '',
       ...vjsf.model,
@@ -73,12 +53,12 @@ watch(selectedPackage, async (item) => {
 onMounted(async () => {
   packagesLoading.value = true
   try {
-    const [packageData, { vjsf }] = await Promise.all([packagesApi.list(), coursesStore.newForm()])
+    const { vjsf } = await coursesStore.newForm()
     packageSelectionSchema.value = vjsf.schema
     formSchema.value = vjsf.schema
-    packages.value = packageData.items
+    form.value = { package_id: '', title: '', code: '', ...vjsf.model }
     const requestedPackageId = String(route.query.package_id || '')
-    if (packages.value.some(item => item.id === requestedPackageId)) form.value.package_id = requestedPackageId
+    if (packageOptions.value.some(option => option.const === requestedPackageId)) form.value.package_id = requestedPackageId
   } catch (cause) {
     error.value = getApiErrorMessage(cause, 'Unable to load packages.')
   } finally {
@@ -88,11 +68,10 @@ onMounted(async () => {
 
 async function submit() {
   const packageId = String(form.value?.package_id ?? '').trim()
-  const packageType = selectedPackage.value?.type
   const title = String(form.value?.title ?? '').trim()
   const code = String(form.value?.code ?? '').trim()
   const level = Number(form.value?.level)
-  if (!packageId || !packageType) {
+  if (!packageId || !packageType.value || formPackageId.value !== packageId) {
     error.value = 'Select a package.'
     return
   }
@@ -102,7 +81,7 @@ async function submit() {
   try {
     await coursesStore.create({
       package_id: packageId,
-      ...(packageType.startsWith('SCH:') ? { level } : { title, code }),
+      ...(packageType.value.startsWith('SCH:') ? { level } : { title, code }),
     })
     await router.push(`/packages/${encodeURIComponent(packageId)}`)
   } catch (cause) {
@@ -128,11 +107,12 @@ async function submit() {
     </VCardItem>
     <VCardText class="pa-6">
       <VAlert v-if="error" class="mb-5" color="error" density="compact" variant="tonal">{{ error }}</VAlert>
+      <VAlert v-else-if="packageSelectionSchema && !packageOptions.length" class="mb-5" type="info" variant="tonal">No packages are available for this course.</VAlert>
       <VForm @submit.prevent="submit">
-        <FormsVjsfForm v-if="vjsfSchema" v-model="form" :schema="vjsfSchema" />
+        <FormsVjsfForm v-if="formSchema" v-model="form" :schema="formSchema" />
         <div class="d-flex justify-end ga-3">
           <VBtn to="/courses" variant="text">Cancel</VBtn>
-          <VBtn color="primary" :disabled="packagesLoading || formLoading || !vjsfSchema" :loading="submitting || formLoading" type="button" @click="submit">Create course</VBtn>
+          <VBtn color="primary" :disabled="packagesLoading || formLoading || !packageType" :loading="submitting || formLoading" type="submit">Create course</VBtn>
         </div>
       </VForm>
     </VCardText>

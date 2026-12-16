@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { h } from 'vue'
+import { VFileInput } from 'vuetify/components'
 import type { UnitBlockComponent } from '~/types/course-resources'
 import { contentText } from '~/utils/block-component-content'
 
@@ -16,10 +18,26 @@ const attachmentsAllowed = computed(() => {
   const options = props.component.content?.answer_options
   return !Array.isArray(options) || options.includes('attach_files')
 })
-const writtenAnswer = computed({
-  get: () => typeof answer.value.answer === 'string' ? answer.value.answer : '',
-  set: (text: string) => { answer.value = { ...answer.value, answer: text ?? '' } },
-})
+const formOptions = computed(() => ({
+  readOnly: props.answerBusy,
+  vjsfSlots: {
+    essayFiles: ({ label, hint }: { label: string; hint: string }) => h(VFileInput, {
+      modelValue: files.value,
+      'onUpdate:modelValue': (selection: File | File[] | null) => {
+        files.value = Array.isArray(selection) ? selection : selection ? [selection] : []
+      },
+      label,
+      hint,
+      prependIcon: 'mdi-paperclip',
+      persistentHint: true,
+      multiple: true,
+      showSize: true,
+      chips: true,
+      variant: 'outlined',
+      disabled: props.answerBusy,
+    }),
+  },
+}))
 </script>
 
 <template>
@@ -34,29 +52,12 @@ const writtenAnswer = computed({
       <p class="mt-3 text-body-2 essay-copy">{{ modelAnswer }}</p>
     </details>
 
-    <div v-if="canAnswer" class="essay-response">
-      <VTextarea
-        v-model="writtenAnswer"
-        label="Your written answer"
-        rows="5"
-        auto-grow
-        variant="outlined"
-        :disabled="answerBusy"
-      />
-      <VFileInput
-        v-if="attachmentsAllowed"
-        v-model="files"
-        label="Attach files"
-        prepend-icon="mdi-paperclip"
-        hint="Up to 5 files, 3 MB total."
-        persistent-hint
-        multiple
-        show-size
-        chips
-        variant="outlined"
-        :disabled="answerBusy"
-      />
-    </div>
+    <FormsVjsfForm
+      v-if="canAnswer && component.activity_forms?.submission_component"
+      v-model="answer"
+      :schema="component.activity_forms.submission_component"
+      :options="formOptions"
+    />
     <div v-else-if="showAnswerKey" class="d-flex flex-wrap ga-2">
       <VChip size="small" variant="tonal" prepend-icon="mdi-text-box-outline">Written answer</VChip>
       <VChip v-if="attachmentsAllowed" size="small" variant="tonal" prepend-icon="mdi-paperclip">File upload</VChip>
@@ -65,7 +66,7 @@ const writtenAnswer = computed({
 </template>
 
 <style scoped>
-.essay, .essay-response { display: grid; gap: 16px; }
+.essay { display: grid; gap: 16px; }
 .essay-copy { white-space: pre-wrap; overflow-wrap: anywhere; }
 .model-answer { border: 1px solid rgba(var(--v-theme-primary), 0.25); background: rgba(var(--v-theme-primary), 0.06); border-radius: 12px; padding: 14px 16px; }
 .model-answer summary { cursor: pointer; }
