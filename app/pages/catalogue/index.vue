@@ -5,20 +5,21 @@ import type { PackageType } from '~/stores/packages'
 const catalogueApi = useCatalogueStore()
 const packages = ref<CataloguePackage[]>([])
 const courses = ref<CatalogueCourse[]>([])
-const courseTypes = ref<PackageType[]>([])
 const search = ref('')
 const loading = ref(true)
 const error = ref('')
 
 const categories: { type: PackageType; title: string; description: string; icon: string }[] = [
-  { type: 'SCH:V9', title: 'School V9', description: 'Courses for school year levels.', icon: 'mdi-school' },
+    { type: 'SCH:V9:PRI', title: 'Primary (Grades 1–6)', description: 'Courses for school year levels.', icon: 'mdi-school' },
+  { type: 'SCH:V9:SEC', title: 'Secondary (Grades 7–10)', description: 'Courses for school year levels.', icon: 'mdi-school' },
+  { type: 'SCH:V9:SEN', title: 'Senior Secondary (Grades 11–12)', description: 'Courses for school year levels.', icon: 'mdi-school' },
   { type: 'RTO:NRT', title: 'Nationally Recognised Training', description: 'Accredited training and qualifications.', icon: 'mdi-certificate-outline' },
   { type: 'RTO:NAT', title: 'Non-accredited Training', description: 'Other training courses.', icon: 'mdi-lightbulb-outline' },
 ]
 
 const packagesByCategory = computed(() => {
-  const query = search.value.trim().toLowerCase()
-  return categories.filter(category => courseTypes.value.includes(category.type)).map(category => ({
+  const query = (search.value || '').trim().toLowerCase()
+  return categories.map(category => ({
     ...category,
     packages: packages.value.filter(item => item.type === category.type)
       .filter(item => !query || `${item.code} ${item.title} ${item.description || ''}`.toLowerCase().includes(query)),
@@ -36,7 +37,6 @@ async function load() {
     const response = await catalogueApi.list()
     packages.value = response.items
     courses.value = response.courses
-    courseTypes.value = response.course_types
   } catch (cause) {
     error.value = getApiErrorMessage(cause, 'Unable to load the catalogue.')
   } finally {

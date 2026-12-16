@@ -6,7 +6,7 @@ type CourseDisplayFields = {
 }
 
 const yearLevelLabel = (course: CourseDisplayFields) =>
-  course.type === 'SCH:V9' && Number.isInteger(course.level) && Number(course.level) > 0
+  course.type?.startsWith('SCH:V9:') && Number.isInteger(course.level) && Number(course.level) > 0
     ? `Year ${course.level}`
     : ''
 

@@ -69,7 +69,7 @@ export const useCatalogueStore = defineStore('catalogue', () => {
   const { api, loading, error, request } = useApiActions('Unable to load the catalogue.')
 
   function index() {
-    return request(() => api<{ course_types: PackageType[]; items: CataloguePackage[]; courses: CatalogueCourse[] }>('/catalogue'))
+    return request(() => api<{ items: CataloguePackage[]; courses: CatalogueCourse[] }>('/catalogue'))
   }
 
   function packageDetails(id: string) {

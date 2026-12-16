@@ -8,7 +8,9 @@ const loading = ref(true)
 const error = ref('')
 
 const categories: { type: PackageType; title: string; description: string }[] = [
-  { type: 'SCH:V9', title: 'School V9', description: 'Subject packages for school year levels.' },
+  { type: 'SCH:V9:PRI', title: 'Primary (Grades 1–6)', description: 'Subject packages for school year levels.' },
+  { type: 'SCH:V9:SEC', title: 'Secondary (Grades 7–10)', description: 'Subject packages for school year levels.' },
+  { type: 'SCH:V9:SEN', title: 'Senior Secondary (Grades 11–12)', description: 'Subject packages for school year levels.' },
   { type: 'RTO:NRT', title: 'Nationally Recognised Training', description: 'Accredited training packages and qualifications.' },
   { type: 'RTO:NAT', title: 'Non-accredited training', description: 'Other RTO training packages.' },
 ]

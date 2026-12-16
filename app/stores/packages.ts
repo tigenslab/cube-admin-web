@@ -3,7 +3,7 @@ import type { ApiNewForm } from '~/types/api-form'
 import type { VersionMetadata } from '~/types/course-resources'
 import { useApiActions } from '~/composables/useApiActions'
 
-export type PackageType = 'SCH:V9' | 'RTO:NRT' | 'RTO:NAT'
+export type PackageType = 'SCH:V9:PRI' | 'SCH:V9:SEC' | 'SCH:V9:SEN' | 'RTO:NRT' | 'RTO:NAT'
 
 export interface CoursePackage {
   id: string
