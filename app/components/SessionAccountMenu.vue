@@ -74,7 +74,7 @@ async function logout() {
         </VAvatar>
         <div class="text-left d-none d-sm-block ml-3">
           <div class="text-body-2 font-weight-medium">{{ displayName }}</div>
-          <div class="text-caption text-medium-emphasis">{{ currentRoleLabel }}<template v-if="session.canCreateCourses && currentProgramLabel"> · {{ currentProgramLabel }}</template></div>
+          <div class="text-caption text-medium-emphasis">{{ currentRoleLabel }}<template v-if="session.canChangeProgramType && currentProgramLabel"> · {{ currentProgramLabel }}</template></div>
         </div>
         <VIcon class="ml-2 d-none d-sm-flex" icon="mdi-chevron-down" />
       </VBtn>
@@ -106,7 +106,7 @@ async function logout() {
         <VProgressLinear v-if="changingRole" class="mx-4" color="primary" indeterminate />
         <VAlert v-if="roleError" class="mx-4 my-2" density="compact" type="error">{{ roleError }}</VAlert>
       </template>
-      <template v-if="session.canCreateCourses && session.programTypes.length > 1">
+      <template v-if="session.canChangeProgramType && session.programTypes.length > 1">
         <VDivider class="my-1" />
         <VListSubheader>Program Type</VListSubheader>
         <VListItem

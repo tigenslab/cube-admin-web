@@ -100,8 +100,12 @@ export const useSessionStore = defineStore('session', {
   }),
 
   getters: {
+    canAccessEnrolments: state => state.navigation.some(item => item.to === '/enrolments'),
     canCreateCourses: state => Boolean(
       state.permissions.Course?.includes('create') || state.permissions.all?.includes('manage'),
+    ),
+    canChangeProgramType: state => Boolean(
+      state.permissions.ProgramType?.includes('change') || state.permissions.all?.includes('manage'),
     ),
   },
 

@@ -2,6 +2,10 @@ import { defineStore } from 'pinia'
 import type { ApiFormSchema } from '~/types/api-form'
 import { useApiActions } from '~/composables/useApiActions'
 
+export type UserType = 'master' | 'admin' | 'normal'
+export const userManagementPaths: Record<UserType, string> = { master: '/master-users', admin: '/admin-users', normal: '/users' }
+export const userManagementSubjects: Record<UserType, string> = { master: 'MasterUser', admin: 'AdminUser', normal: 'User' }
+
 export interface User {
   id: string | number
   name?: string
@@ -11,7 +15,8 @@ export interface User {
   last_name?: string
   role?: string
   roles?: string[]
-  user_type?: string
+  user_type?: UserType
+  disabled?: number
   team?: string
   status?: string
   is_active?: boolean
@@ -39,21 +44,20 @@ export const useUsersStore = defineStore('users', () => {
   const currentUser = ref<User | null>(null)
   const { api, loading, actionLoading, error, request } = useApiActions('The user request could not be completed.')
 
-  async function index() {
+  let listRequest = 0
+  async function index(user_type?: UserType) {
+    const currentRequest = ++listRequest
+    users.value = []
     const data = await request(() => api<User[]>('/users', {
       method: 'POST',
-      body: {}
+      body: { user_type }
     }), 'Unable to load users.')
-    users.value = data
+    if (currentRequest === listRequest) users.value = data
     return data
   }
 
   async function show(id: string | number) {
-    const data = await request(async () => {
-      const results = await api<User[]>('/users', { method: 'POST', body: { filters: { id } } })
-      if (!results[0]) throw new Error('User does not exist.')
-      return results[0]
-    }, 'Unable to load the user.')
+    const data = await request(() => api<User>(`/users/${encodeURIComponent(id)}`), 'Unable to load the user.')
     currentUser.value = data
     return data
   }
@@ -62,8 +66,8 @@ export const useUsersStore = defineStore('users', () => {
     return request(() => api<{ vjsf: UserEditForm }>(`/users/${id}/edit`), 'Unable to load the user form.', `edit_${id}`)
   }
 
-  async function newForm() {
-    return request(() => api<{ vjsf: UserCreateForm }>('/users/new'), 'Unable to load the user form.', 'new')
+  async function newForm({ user_type = 'normal' }: { user_type?: UserType } = {}) {
+    return request(() => api<{ vjsf: UserCreateForm }>('/users/new', { query: { user_type } }), 'Unable to load the user form.', 'new')
   }
 
   async function create(data: CreateUserInput) {

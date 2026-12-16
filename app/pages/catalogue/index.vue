@@ -3,11 +3,13 @@ import type { CatalogueCourse, CataloguePackage } from '~/stores/catalogue'
 import type { PackageType } from '~/stores/packages'
 
 const catalogueApi = useCatalogueStore()
+const session = useSessionStore()
 const packages = ref<CataloguePackage[]>([])
 const courses = ref<CatalogueCourse[]>([])
 const search = ref('')
 const loading = ref(true)
 const error = ref('')
+let request = 0
 
 const categories: { type: PackageType; title: string; description: string; icon: string }[] = [
   { type: 'SCH:V9:PRI', title: 'Primary School (Grades 1–6)', description: 'Courses for school year levels.', icon: 'mdi-school' },
@@ -19,7 +21,7 @@ const categories: { type: PackageType; title: string; description: string; icon:
 
 const packagesByCategory = computed(() => {
   const query = (search.value || '').trim().toLowerCase()
-  return categories.map(category => ({
+  return categories.filter(category => !session.canCreateCourses || category.type === session.currentProgramType).map(category => ({
     ...category,
     packages: packages.value.filter(item => item.type === category.type)
       .filter(item => !query || `${item.code} ${item.title} ${item.description || ''}`.toLowerCase().includes(query)),
@@ -31,20 +33,26 @@ function courseCount(packageId: string, packageType: PackageType) {
 }
 
 async function load() {
+  const currentRequest = ++request
   loading.value = true
   error.value = ''
+  packages.value = []
+  courses.value = []
   try {
     const response = await catalogueApi.list()
+    if (currentRequest !== request) return
     packages.value = response.items
     courses.value = response.courses
   } catch (cause) {
-    error.value = getApiErrorMessage(cause, 'Unable to load the catalogue.')
+    if (currentRequest === request) error.value = getApiErrorMessage(cause, 'Unable to load the catalogue.')
   } finally {
-    loading.value = false
+    if (currentRequest === request) loading.value = false
   }
 }
 
 onMounted(load)
+watch([() => session.currentProgramType, () => session.canCreateCourses], load)
+onBeforeUnmount(() => { request++ })
 </script>
 
 <template>

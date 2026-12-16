@@ -43,7 +43,7 @@ const activityError = ref('')
 const statusFormRevisions = ref<Record<string, number>>({})
 const savingEnrolmentStatus = ref<Record<string, boolean>>({})
 const canEnrolUser = computed(() => Boolean(
-  session.permissions.Enrolment?.includes('create') || session.permissions.all?.includes('manage'),
+  session.canAccessEnrolments && (session.permissions.Enrolment?.includes('create') || session.permissions.all?.includes('manage')),
 ))
 const canReadGroups = computed(() => Boolean(
   session.permissions.Group?.includes('read') || session.permissions.all?.includes('manage'),
@@ -126,7 +126,7 @@ async function trackCourseView(courseId: string) {
 
 async function loadCourseEnrolments(force = false) {
   const courseId = course.value?.id
-  if (!courseId || (!force && loadedEnrolmentsFor.value === courseId)) return
+  if (!session.canAccessEnrolments || !courseId || (!force && loadedEnrolmentsFor.value === courseId)) return
   if (enrolmentsRequest) return enrolmentsRequest
   usersLoading.value = true
   usersError.value = ''
@@ -290,7 +290,7 @@ onBeforeUnmount(() => { dashboardRequest++ })
       <VTabs v-model="activeTab" color="primary">
         <VTab v-if="course.permissions?.read && !(course.permissions?.update && selectedVersion === 'current')" prepend-icon="mdi-eye-outline" value="view-course">View course</VTab>
         <VTab v-if="course.permissions?.update && selectedVersion === 'current'" prepend-icon="mdi-pencil-outline" value="view-course">View course</VTab>
-        <VTab value="users">Users</VTab>
+        <VTab v-if="session.canAccessEnrolments" value="users">Users</VTab>
         <VTab v-if="canReadGroups" value="groups">Groups</VTab>
         <VTab value="files">Files</VTab>
       </VTabs>
@@ -302,7 +302,7 @@ onBeforeUnmount(() => { dashboardRequest++ })
         <VWindowItem v-if="course.permissions?.update && selectedVersion === 'current'" value="view-course">
           <CourseEditor :course-id="course.id" :initial-course="course" embedded @content-updated="viewerKey++" @course-updated="updateCourse" />
         </VWindowItem>
-        <VWindowItem value="users">
+        <VWindowItem v-if="session.canAccessEnrolments" value="users">
           <VCardText class="pa-6">
             <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-4">
               <div class="text-h6">Enrolled users</div>

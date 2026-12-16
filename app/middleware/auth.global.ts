@@ -17,4 +17,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (!session.isAuthenticated && !(await session.hydrate(to))) {
     return navigateTo('/sessions/login')
   }
+  if ((to.path === '/enrolments' || to.path.startsWith('/enrolments/')) && !session.canAccessEnrolments) {
+    return navigateTo('/')
+  }
 })
