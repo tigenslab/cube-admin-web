@@ -23,6 +23,7 @@ export interface Course {
 }
 
 export interface CoursePublishJob { job: { notification_id: string; status: string } }
+export interface CourseCreateInput { type?: string; package_id: string; level?: number; code?: string; title?: string }
 
 export type CourseOutlineSnapshot = Pick<CatalogueCourseContent, 'version' | 'course_units' | 'units'> & { course: Partial<Course> }
 
@@ -34,17 +35,23 @@ interface CourseDashboardData {
 }
 
 export const useCoursesStore = defineStore('courses', () => {
+  const session = useSessionStore()
   const courses = ref<Course[]>([])
   const { api, loading, actionLoading, error, request } = useApiActions('The course request could not be completed.')
 
   async function search() {
+    const program = session.currentProgramType
+    const role = session.currentRole
     const data = await request(() => api<Course[]>('/courses', {
         method: 'POST',
         body: {}
       }), 'Unable to load courses.')
+    if (session.currentProgramType !== program || session.currentRole !== role) return []
     courses.value = data
-    return data
+    return courses.value
   }
+
+  watch([() => session.currentProgramType, () => session.currentRole], () => { courses.value = [] }, { flush: 'sync' })
 
   async function show(id: string, includeOutline = false) {
     return request(() => api<Course>(`/courses/${encodeURIComponent(id)}`, {
@@ -73,15 +80,15 @@ export const useCoursesStore = defineStore('courses', () => {
   }
 
   async function newForm(packageId?: string) {
-    return request(() => api<{ packageType?: string; vjsf: { schema: ApiFormSchema; model: Partial<Course> } }>('/courses/new', {
+    return request(() => api<{ program_type: string; vjsf: { schema: ApiFormSchema; model: CourseCreateInput } }>('/courses/new', {
       query: packageId ? { package_id: packageId } : undefined,
     }), 'Unable to load the course form.', 'new')
   }
 
-  async function create(course: { title?: string; code?: string; package_id: string; level?: number }) {
+  async function create(course: CourseCreateInput) {
     return request(() => api<Course>('/courses/create', {
       method: 'POST',
-      body: { package_id: course.package_id, title: course.title, code: course.code, level: course.level, content: {} }
+      body: { ...course, content: {} }
     }), 'Unable to create the course.', 'create')
   }
 

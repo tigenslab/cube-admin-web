@@ -61,9 +61,9 @@ const editingComponent = ref<UnitBlockComponent | null>(null)
 const form = reactive({ type: 'T:B', parent: '', position: '' as number | string })
 const blockForm = ref({ title: '' })
 const unitInfoForm = ref({ code: '', title: '' })
-const courseGroupForm = ref({ title: '' })
-const courseUnitForm = ref({ unit_id: '' })
-const newCourseUnitForm = ref({ code: '', title: '' })
+const courseGroupForm = ref<{ title?: string }>({})
+const courseUnitForm = ref<{ unit_id?: string }>({})
+const newCourseUnitForm = ref<{ code?: string; title?: string }>({})
 const selectedVersion = computed(() => {
   const value = Number(route.params.version)
   return Number.isInteger(value) && value > 0 ? value : null
@@ -104,9 +104,9 @@ const courseStructureDraft = computed({
   get: () => courseStructureKind.value === 'group' ? courseGroupForm.value
     : courseUnitMode.value === 'existing' ? courseUnitForm.value : newCourseUnitForm.value,
   set: (value: { title?: string; unit_id?: string; code?: string }) => {
-    if (courseStructureKind.value === 'group') courseGroupForm.value = { title: value.title ?? '' }
-    else if (courseUnitMode.value === 'existing') courseUnitForm.value = { unit_id: value.unit_id ?? '' }
-    else newCourseUnitForm.value = { code: value.code ?? '', title: value.title ?? '' }
+    if (courseStructureKind.value === 'group') courseGroupForm.value = value
+    else if (courseUnitMode.value === 'existing') courseUnitForm.value = value
+    else newCourseUnitForm.value = value
   },
 })
 const courseStructureParentLabel = computed(() => {

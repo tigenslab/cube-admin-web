@@ -4,7 +4,6 @@ import { displayCourseCode, displayCourseTitle } from '~/utils/course-display'
 
 const route = useRoute()
 const packagesApi = usePackagesStore()
-const coursesStore = useCoursesStore()
 const vjsfDialog = useVjsfFormDialog()
 const detail = ref<PackageDetail | null>(null)
 const loading = ref(true)
@@ -44,25 +43,6 @@ async function openUnitDialog() {
   })
 }
 
-async function openCourseDialog() {
-  const currentPackageId = packageId.value
-  await vjsfDialog.showDialog({
-    title: 'Create course',
-    loadKey: currentPackageId,
-    loadForm: () => coursesStore.newForm(currentPackageId),
-    saveForm: async (model: Record<string, unknown>) => {
-      const created = await coursesStore.create({
-        package_id: currentPackageId,
-        ...(model.code ? { code: String(model.code).trim() } : {}),
-        ...(model.title ? { title: String(model.title).trim() } : {}),
-        ...(model.level !== undefined ? { level: Number(model.level) } : {}),
-      })
-      if (detail.value) detail.value.courses.push(created)
-      return created
-    },
-  })
-}
-
 onMounted(load)
 </script>
 
@@ -83,7 +63,7 @@ onMounted(load)
       </div>
       <div class="d-flex ga-3">
         <VBtn v-if="detail.permissions.create_unit" prepend-icon="mdi-plus" variant="outlined" @click="openUnitDialog">Create unit</VBtn>
-        <VBtn v-if="detail.permissions.create_course" color="primary" prepend-icon="mdi-plus" @click="openCourseDialog">Create course</VBtn>
+        <VBtn v-if="detail.permissions.create_course" color="primary" prepend-icon="mdi-plus" :to="{ path: '/courses/create', query: { package_id: packageId } }">Create course</VBtn>
       </div>
     </section>
 

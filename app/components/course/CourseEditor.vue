@@ -31,9 +31,9 @@ const courseUnitFormSchema = ref<ApiFormSchema | null>(null)
 const unitCreateFormSchema = ref<ApiFormSchema | null>(null)
 const addKind = ref<'group' | 'unit'>('unit')
 const addUnitMode = ref<'existing' | 'create'>('existing')
-const groupForm = ref({ title: '' })
-const existingUnitForm = ref({ unit_id: '' })
-const newUnitForm = ref({ code: '', title: '' })
+const groupForm = ref<{ title?: string }>({})
+const existingUnitForm = ref<{ unit_id?: string }>({})
+const newUnitForm = ref<{ code?: string; title?: string }>({})
 const editingGroup = ref<CourseResourceItem | null>(null)
 const addParentGroupId = ref<string | null>(null)
 const courseId = props.courseId || String(route.params.id)
@@ -111,9 +111,9 @@ const courseDetailsDraft = computed({
 const addDraft = computed({
   get: () => addKind.value === 'group' ? groupForm.value : addUnitMode.value === 'existing' ? existingUnitForm.value : newUnitForm.value,
   set: (value: { title?: string; unit_id?: string; code?: string }) => {
-    if (addKind.value === 'group') groupForm.value = { title: value.title ?? '' }
-    else if (addUnitMode.value === 'existing') existingUnitForm.value = { unit_id: value.unit_id ?? '' }
-    else newUnitForm.value = { code: value.code ?? '', title: value.title ?? '' }
+    if (addKind.value === 'group') groupForm.value = value
+    else if (addUnitMode.value === 'existing') existingUnitForm.value = value
+    else newUnitForm.value = value
   },
 })
 
@@ -274,15 +274,19 @@ async function editGroup(groupId: string) {
 
 async function addToCourse() {
   if (adding.value || addFormLoading.value || !addVjsfSchema.value) return
-  if (addKind.value === 'group' && !groupForm.value.title?.trim()) {
+  const groupTitle = groupForm.value.title?.trim()
+  const { unit_id: existingUnitId } = existingUnitForm.value
+  const code = newUnitForm.value.code?.trim()
+  const title = newUnitForm.value.title?.trim()
+  if (addKind.value === 'group' && !groupTitle) {
     addError.value = 'Enter a group name.'
     return
   }
-  if (addKind.value === 'unit' && addUnitMode.value === 'existing' && !existingUnitForm.value.unit_id) {
+  if (addKind.value === 'unit' && addUnitMode.value === 'existing' && !existingUnitId) {
     addError.value = 'Select a unit to add.'
     return
   }
-  if (addKind.value === 'unit' && addUnitMode.value === 'create' && (!newUnitForm.value.code?.trim() || !newUnitForm.value.title?.trim())) {
+  if (addKind.value === 'unit' && addUnitMode.value === 'create' && (!code || !title)) {
     addError.value = 'Enter a code and title for the new unit.'
     return
   }
@@ -302,14 +306,14 @@ async function addToCourse() {
       ? addUnitMode.value === 'create'
         ? (await unitsApi.save(courseId, {
             package_id: course.value.package_id,
-            code: newUnitForm.value.code.trim(),
-            title: newUnitForm.value.title.trim(),
+            code,
+            title,
             content: {},
           })).id
-        : existingUnitForm.value.unit_id
+        : existingUnitId
       : ''
     const data = addKind.value === 'group'
-      ? { ...(!editingGroup.value ? { type: 'G', package_id: course.value.package_id } : {}), title: groupForm.value.title.trim(), ancestry, position: editingGroup.value?.position || position }
+      ? { ...(!editingGroup.value ? { type: 'G', package_id: course.value.package_id } : {}), title: groupTitle, ancestry, position: editingGroup.value?.position || position }
       : { type: 'U', package_id: course.value.package_id, unit_id: unitId, ancestry, position }
     await courseUnitsApi.save(courseId, data, editingGroup.value?.id)
     addDialog.value = false

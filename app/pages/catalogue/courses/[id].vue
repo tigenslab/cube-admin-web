@@ -6,6 +6,7 @@ import { displayCourseCode, displayCourseTitle } from '~/utils/course-display'
 const route = useRoute()
 const router = useRouter()
 const catalogueApi = useCatalogueStore()
+const session = useSessionStore()
 const detail = ref<CatalogueCourseContent | null>(null)
 const loading = ref(true)
 const error = ref('')
@@ -118,7 +119,7 @@ onMounted(load)
       </div>
       <div class="d-flex align-center ga-3">
         <VChip prepend-icon="mdi-book-open-page-variant-outline" variant="tonal">Version {{ detail.version }}</VChip>
-        <VBtn color="primary" prepend-icon="mdi-plus" :loading="adding" @click="addToOrganisation">Add to organisation</VBtn>
+        <VBtn v-if="session.canCreateCourses && session.currentProgramType === detail.course.type" color="primary" prepend-icon="mdi-plus" :loading="adding" @click="addToOrganisation">Add to organisation</VBtn>
       </div>
     </section>
 

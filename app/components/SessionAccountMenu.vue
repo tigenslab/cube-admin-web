@@ -14,6 +14,12 @@ const roleOptions = computed(() => session.roles.map(role => ({
 })))
 const roleError = ref('')
 const changingRole = ref(false)
+const changingProgram = ref(false)
+const programError = ref('')
+const currentProgramLabel = computed(() => {
+  const program = session.programTypes.find(option => option.key === session.currentProgramType)
+  return program?.shortLabel ?? program?.label
+})
 
 async function changeRole(role: string) {
   if (!role || role === session.currentRole) return
@@ -26,6 +32,20 @@ async function changeRole(role: string) {
     roleError.value = getApiErrorMessage(cause, 'Unable to change role.')
   } finally {
     changingRole.value = false
+  }
+}
+
+async function changeProgramType(type: string) {
+  if (type === session.currentProgramType || changingProgram.value || changingRole.value) return
+  changingProgram.value = true
+  programError.value = ''
+  try {
+    await session.changeProgramType(type)
+    await navigateTo('/')
+  } catch (cause) {
+    programError.value = getApiErrorMessage(cause, 'Unable to change program type.')
+  } finally {
+    changingProgram.value = false
   }
 }
 const initials = computed(() => {
@@ -54,7 +74,7 @@ async function logout() {
         </VAvatar>
         <div class="text-left d-none d-sm-block ml-3">
           <div class="text-body-2 font-weight-medium">{{ displayName }}</div>
-          <div class="text-caption text-medium-emphasis">{{ currentRoleLabel }}</div>
+          <div class="text-caption text-medium-emphasis">{{ currentRoleLabel }}<template v-if="session.canCreateCourses && currentProgramLabel"> · {{ currentProgramLabel }}</template></div>
         </div>
         <VIcon class="ml-2 d-none d-sm-flex" icon="mdi-chevron-down" />
       </VBtn>
@@ -67,7 +87,7 @@ async function logout() {
           v-for="role in roleOptions"
           :key="role.value"
           :active="session.currentRole === role.value"
-          :disabled="changingRole"
+          :disabled="changingRole || changingProgram"
           :title="role.title"
           rounded="lg"
           @click="changeRole(role.value)"
@@ -85,6 +105,25 @@ async function logout() {
         </VListItem>
         <VProgressLinear v-if="changingRole" class="mx-4" color="primary" indeterminate />
         <VAlert v-if="roleError" class="mx-4 my-2" density="compact" type="error">{{ roleError }}</VAlert>
+      </template>
+      <template v-if="session.canCreateCourses && session.programTypes.length > 1">
+        <VDivider class="my-1" />
+        <VListSubheader>Program Type</VListSubheader>
+        <VListItem
+          v-for="program in session.programTypes"
+          :key="program.key"
+          :active="session.currentProgramType === program.key"
+          :disabled="changingProgram || changingRole"
+          :title="program.shortLabel"
+          rounded="lg"
+          @click="changeProgramType(program.key)"
+        >
+          <template #append>
+            <VRadio :model-value="session.currentProgramType" :value="program.key" color="primary" density="compact" hide-details tabindex="-1" />
+          </template>
+        </VListItem>
+        <VProgressLinear v-if="changingProgram" class="mx-4" color="primary" indeterminate />
+        <VAlert v-if="programError" class="mx-4 my-2" density="compact" type="error">{{ programError }}</VAlert>
       </template>
       <VListItem prepend-icon="mdi-account-outline" title="My profile" to="/profile" />
       <VListItem prepend-icon="mdi-cog-outline" title="Preferences" />

@@ -47,6 +47,13 @@ export interface SessionNavigationItem {
 }
 
 export type SessionNavigation = SessionNavigationItem[]
+export interface SessionProgramType {
+  key: string
+  label: string
+  shortLabel?: string
+  longLabel?: string
+  yearLevels?: number[]
+}
 
 interface LoginResponse {
   id?: string
@@ -64,6 +71,8 @@ interface LoginResponse {
   roles?: string[]
   valid_roles?: string[]
   current_role?: string | null
+  current_program_type?: string | null
+  program_types?: SessionProgramType[]
   permissions?: Record<string, string[]>
   navigation?: SessionNavigation
 }
@@ -83,10 +92,18 @@ export const useSessionStore = defineStore('session', {
     roles: [] as string[],
     validRoles: [] as string[],
     currentRole: null as string | null,
+    currentProgramType: null as string | null,
+    programTypes: [] as SessionProgramType[],
     permissions: {} as Record<string, string[]>,
     navigation: [] as SessionNavigation,
     activeSessions: [] as ActiveSession[]
   }),
+
+  getters: {
+    canCreateCourses: state => Boolean(
+      state.permissions.Course?.includes('create') || state.permissions.all?.includes('manage'),
+    ),
+  },
 
   actions: {
     async login(credentials: LoginCredentials) {
@@ -115,6 +132,7 @@ export const useSessionStore = defineStore('session', {
         this.validRoles = payload.valid_roles ?? this.roles
         this.currentRole = payload.current_role ?? payload.user?.current_role ?? null
         this.permissions = payload.permissions ?? {}
+        this.applyProgramContext(payload)
         this.navigation = payload.navigation ?? this.navigation
         this.userUsername = payload.user?.username ?? credentials.username
         this.isAuthenticated = true
@@ -151,6 +169,7 @@ export const useSessionStore = defineStore('session', {
         this.validRoles = payload.valid_roles ?? this.roles
         this.currentRole = payload.current_role ?? this.user?.current_role ?? null
         this.permissions = payload.permissions ?? {}
+        this.applyProgramContext(payload)
         this.navigation = payload.navigation ?? []
         this.userUsername = this.user?.username ?? payload.username ?? ''
         this.isAuthenticated = true
@@ -192,6 +211,7 @@ export const useSessionStore = defineStore('session', {
         this.validRoles = payload.valid_roles ?? this.roles
         this.currentRole = payload.current_role ?? payload.user?.current_role ?? null
         this.permissions = payload.permissions ?? {}
+        this.applyProgramContext(payload)
         this.navigation = payload.navigation ?? this.navigation
         this.isAuthenticated = true
         return payload
@@ -214,9 +234,25 @@ export const useSessionStore = defineStore('session', {
         this.validRoles = response.valid_roles ?? this.validRoles
         this.currentRole = response.current_role ?? role
         this.permissions = response.permissions ?? this.permissions
+        this.applyProgramContext(response)
         this.navigation = response.navigation ?? this.navigation
         return response
       }, 'Unable to change your role.')
+    },
+
+    applyProgramContext(payload: Pick<LoginResponse, 'current_program_type' | 'program_types'>) {
+      this.currentProgramType = payload.current_program_type ?? null
+      this.programTypes = payload.program_types ?? []
+    },
+
+    async changeProgramType(programType: string) {
+      return this.runApiAction(async () => {
+        const response = await useApi()<Pick<LoginResponse, 'current_program_type' | 'program_types'>>('/sessions/change-program-type', {
+          method: 'POST',
+          body: { program_type: programType },
+        })
+        this.applyProgramContext(response)
+      }, 'Unable to change program type.')
     },
 
     requestPasswordReset(username: string) {
@@ -319,6 +355,8 @@ export const useSessionStore = defineStore('session', {
       this.roles = []
       this.validRoles = []
       this.currentRole = null
+      this.currentProgramType = null
+      this.programTypes = []
       this.permissions = {}
       this.navigation = []
       this.activeSessions = []

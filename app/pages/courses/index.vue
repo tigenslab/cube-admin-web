@@ -4,6 +4,7 @@ import type { Course } from '~/stores/courses'
 import { displayCourseCode, displayCourseTitle } from '~/utils/course-display'
 
 const coursesStore = useCoursesStore()
+const session = useSessionStore()
 const confirmDialog = useConfirmDialog()
 const { courses, loading, error } = storeToRefs(coursesStore)
 const search = ref('')
@@ -70,7 +71,7 @@ async function deleteCourse(course: Course) {
       <h1 class="text-h4 font-weight-bold mt-1">{{ activeTab === 'groups' ? 'Course groups' : 'Courses' }}</h1>
       <p class="text-body-1 text-medium-emphasis mt-2">{{ activeTab === 'groups' ? 'Organise courses into groups.' : 'Manage your course catalogue and learning content.' }}</p>
     </div>
-    <VBtn v-if="activeTab === 'courses'" color="primary" prepend-icon="mdi-plus" to="/courses/create">Create course</VBtn>
+    <VBtn v-if="activeTab === 'courses' && session.canCreateCourses && session.currentProgramType" color="primary" prepend-icon="mdi-plus" to="/courses/create">Create course</VBtn>
   </section>
 
   <VTabs v-model="activeTab" class="mb-6" color="primary">

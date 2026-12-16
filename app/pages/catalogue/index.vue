@@ -10,9 +10,9 @@ const loading = ref(true)
 const error = ref('')
 
 const categories: { type: PackageType; title: string; description: string; icon: string }[] = [
-    { type: 'SCH:V9:PRI', title: 'Primary (Grades 1–6)', description: 'Courses for school year levels.', icon: 'mdi-school' },
-  { type: 'SCH:V9:SEC', title: 'Secondary (Grades 7–10)', description: 'Courses for school year levels.', icon: 'mdi-school' },
-  { type: 'SCH:V9:SEN', title: 'Senior Secondary (Grades 11–12)', description: 'Courses for school year levels.', icon: 'mdi-school' },
+  { type: 'SCH:V9:PRI', title: 'Primary School (Grades 1–6)', description: 'Courses for school year levels.', icon: 'mdi-school' },
+  { type: 'SCH:V9:SEC', title: 'Secondary School (Grades 7–10)', description: 'Courses for school year levels.', icon: 'mdi-school' },
+  { type: 'SCH:V9:SEN', title: 'Senior School (Grades 11–12)', description: 'Courses for school year levels.', icon: 'mdi-school' },
   { type: 'RTO:NRT', title: 'Nationally Recognised Training', description: 'Accredited training and qualifications.', icon: 'mdi-certificate-outline' },
   { type: 'RTO:NAT', title: 'Non-accredited Training', description: 'Other training courses.', icon: 'mdi-lightbulb-outline' },
 ]
