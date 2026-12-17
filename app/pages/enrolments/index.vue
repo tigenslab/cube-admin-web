@@ -30,7 +30,7 @@ function personName(person?: { first_name?: string; last_name?: string; username
     <VProgressLinear v-if="store.loading" color="primary" indeterminate />
     <VTable>
       <thead>
-        <tr><th>Course</th><th>Learner</th><th>Trainers</th><th>Status</th><th>Enrolled</th><th aria-label="Actions" /></tr>
+        <tr><th>Course</th><th>Enrolled version</th><th>Learner</th><th>Trainers</th><th>Status</th><th>Enrolled</th><th aria-label="Actions" /></tr>
       </thead>
       <tbody>
         <tr v-for="item in store.enrolments" :key="item.id">
@@ -40,6 +40,7 @@ function personName(person?: { first_name?: string; last_name?: string; username
             </NuxtLink>
             <div class="text-caption text-medium-emphasis">{{ item.course?.code || item.course_id }}</div>
           </td>
+          <td>{{ item.course_version == null ? '—' : item.course_version === 0 ? 'Current' : `V${item.course_version}` }}</td>
           <td>{{ personName(item.learner) }}</td>
           <td>
             <div v-if="item.trainers?.length" class="d-flex flex-wrap ga-1">

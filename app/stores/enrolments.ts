@@ -24,6 +24,7 @@ export interface Enrolment {
   id: string
   account_id: string
   course_id: string
+  course_version?: number
   learner_id: string
   trainer_ids: string[]
   status: EnrolmentStatus

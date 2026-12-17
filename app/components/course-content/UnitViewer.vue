@@ -502,9 +502,6 @@ watch(selectedVersion, () => {
           <div v-if="course?.code" class="text-caption text-medium-emphasis">{{ course.code }}</div>
         </div>
         <VSpacer />
-        <VChip v-if="enrolmentId && enrolledVersion !== null" size="small" variant="tonal">
-          {{ enrolledVersion === 'current' ? 'Current version' : `Enrolled version ${enrolledVersion}` }}
-        </VChip>
       </div>
     </template>
 
@@ -538,7 +535,12 @@ watch(selectedVersion, () => {
         <VIcon color="primary" icon="mdi-book-open-page-variant-outline" size="22" />
         <div class="unit-heading-text">
           <div class="text-caption text-medium-emphasis">{{ displayCourseUnitCode(unit || {}) || 'Unit' }}</div>
-          <strong>{{ displayCourseUnitTitle(unit || {}) }}</strong>
+          <div class="d-flex align-center flex-wrap ga-2">
+            <strong>{{ displayCourseUnitTitle(unit || {}) }}</strong>
+            <VChip v-if="enrolmentId && enrolledVersion !== null" size="x-small" variant="tonal">
+              {{ enrolledVersion === 'current' ? 'Current version' : `Enrolled version ${enrolledVersion}` }}
+            </VChip>
+          </div>
         </div>
         <VMenu location="end">
           <template #activator="{ props }">

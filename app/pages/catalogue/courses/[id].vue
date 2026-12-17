@@ -5,12 +5,15 @@ import CatalogueOutline from '~/components/CatalogueOutline.vue'
 const route = useRoute()
 const router = useRouter()
 const catalogueApi = useCatalogueStore()
+const courses = useCoursesStore()
 const session = useSessionStore()
 const detail = ref<CatalogueCourseContent | null>(null)
 const loading = ref(true)
 const error = ref('')
 const adding = ref(false)
 const addError = ref('')
+const alreadyAdded = ref(false)
+let loadRequest = 0
 
 const unitSnapshots = computed(() => new Map((detail.value?.units || []).map(item => [item.unit_id, item])))
 
@@ -75,14 +78,24 @@ function countUnits(rows: CatalogueOutlineRow[]): number {
 const unitCount = computed(() => countUnits(outline.value))
 
 async function load() {
+  const request = ++loadRequest
   loading.value = true
   error.value = ''
+  alreadyAdded.value = false
+  detail.value = null
   try {
-    detail.value = await catalogueApi.course(String(route.params.id))
+    const [course, organisationCourses] = await Promise.all([
+      catalogueApi.course(String(route.params.id)),
+      session.canCreateCourses ? courses.search() : Promise.resolve([]),
+    ])
+    if (request !== loadRequest) return
+    detail.value = course
+    alreadyAdded.value = organisationCourses.some(item => item.catalogue_course_id === course.course.id)
   } catch (cause) {
+    if (request !== loadRequest) return
     error.value = getApiErrorMessage(cause, 'Unable to load this course.')
   } finally {
-    loading.value = false
+    if (request === loadRequest) loading.value = false
   }
 }
 
@@ -100,7 +113,7 @@ async function addToOrganisation() {
   }
 }
 
-onMounted(load)
+onMounted(() => watch([() => session.currentProgramType, () => session.currentRole], load, { immediate: true }))
 </script>
 
 <template>
@@ -118,7 +131,7 @@ onMounted(load)
       </div>
       <div class="d-flex align-center ga-3">
         <VChip prepend-icon="mdi-book-open-page-variant-outline" variant="tonal">Version {{ detail.version }}</VChip>
-        <VBtn v-if="session.canCreateCourses && session.currentProgramType === detail.course.type" color="primary" prepend-icon="mdi-plus" :loading="adding" @click="addToOrganisation">Add to organisation</VBtn>
+        <VBtn v-if="!loading && !alreadyAdded && session.canCreateCourses && session.currentProgramType === detail.course.type" color="primary" prepend-icon="mdi-plus" :loading="adding" @click="addToOrganisation">Add to organisation</VBtn>
       </div>
     </section>
 
