@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
 import type { Course } from '~/stores/courses'
-import { displayCourseCode, displayCourseTitle } from '~/utils/course-display'
+import { displayCourseTitle } from '~/utils/course-display'
 
 const coursesStore = useCoursesStore()
 const session = useSessionStore()
@@ -22,7 +22,7 @@ const filteredCourses = computed(() => {
   if (!query) return courses.value
 
   return courses.value.filter(course => (
-    `${course.title} ${course.code}`.toLowerCase().includes(query)
+    `${displayCourseTitle(course)} ${course.code}`.toLowerCase().includes(query)
   ))
 })
 const hasUnlinkedCourses = computed(() => filteredCourses.value.some(course => !course.catalogue_course_id))
@@ -55,7 +55,7 @@ function contentCount(course: { content?: Record<string, unknown> }) {
 async function deleteCourse(course: Course) {
   const confirmed = await confirmDialog.confirm({
     title: 'Delete course?',
-    message: `Delete “${course.title}”? This action cannot be undone.`,
+    message: `Delete “${displayCourseTitle(course, '')}”? This action cannot be undone.`,
     confirmText: 'Delete',
     confirmColor: 'error',
   })
@@ -154,10 +154,10 @@ async function deleteCourse(course: Course) {
                 <VAvatar color="primary" rounded="lg" size="40" variant="tonal">
                   <VIcon icon="mdi-book-outline" />
                 </VAvatar>
-                <NuxtLink class="text-body-2 font-weight-medium" :to="`/courses/${course.id}/dashboard`">{{ displayCourseTitle(course) }}</NuxtLink>
+                <NuxtLink class="text-body-2 font-weight-medium" :to="`/courses/${course.id}/dashboard`"><CourseTitle :course="course" /></NuxtLink>
               </div>
             </td>
-            <td><VChip size="small" variant="tonal">{{ displayCourseCode(course) }}</VChip></td>
+            <td><VChip size="small" variant="tonal">{{ course.code }}</VChip></td>
             <td v-if="!course.catalogue_course_id">
               <VChip :color="course.status === 'published' ? 'success' : course.status === 'publishing' ? 'info' : 'warning'" size="small" variant="tonal">{{ course.status || 'new' }}</VChip><VChip v-if="course.status === 'draft'" class="ml-1" size="small" variant="outlined">Current</VChip><VChip v-else-if="course.published_version" class="ml-1" size="small" variant="outlined">V{{ course.published_version }}</VChip>
               <VBtn v-if="course.status === 'publishing'" class="ml-2" color="info" prepend-icon="mdi-progress-clock" size="small" variant="tonal" disabled>Publishing…</VBtn>
@@ -167,7 +167,7 @@ async function deleteCourse(course: Course) {
             <td v-else-if="hasUnlinkedCourses" />
             <td class="d-none d-sm-table-cell text-medium-emphasis">{{ contentCount(course) }}</td>
             <td class="text-no-wrap">
-              <ButtonsBase v-if="course.permissions?.update" :store="coursesStore" action="edit" :params="{ id: course.id }" :dialog-params="{ title: `Edit ${course.title || 'course'}` }" aria-label="Edit course" btn-icon="mdi-pencil-outline" mode="icon" size="small" />
+              <ButtonsBase v-if="course.permissions?.update" :store="coursesStore" action="edit" :params="{ id: course.id }" :dialog-params="{ title: `Edit ${displayCourseTitle(course, 'course')}` }" aria-label="Edit course" btn-icon="mdi-pencil-outline" mode="icon" size="small" />
               <VBtn v-if="course.permissions?.delete" aria-label="Delete course" icon="mdi-delete-outline" size="small" variant="text" @click="deleteCourse(course)" />
             </td>
           </tr>

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { PackageDetail, PackageUnit } from '~/stores/packages'
-import { displayCourseCode, displayCourseTitle } from '~/utils/course-display'
 
 const route = useRoute()
 const packagesApi = usePackagesStore()
@@ -75,7 +74,8 @@ onMounted(load)
             <template #subtitle>{{ detail.courses.length }} courses in this package</template>
           </VCardItem>
           <VList v-if="detail.courses.length" lines="two">
-            <VListItem v-for="course in detail.courses" :key="course.id" :to="`/courses/${course.id}/dashboard`" :title="displayCourseTitle(course)" :subtitle="displayCourseCode(course)">
+            <VListItem v-for="course in detail.courses" :key="course.id" :to="`/courses/${course.id}/dashboard`" :subtitle="course.code">
+              <template #title><CourseTitle :course="course" /></template>
               <template #prepend><VAvatar color="primary" rounded="lg" variant="tonal"><VIcon icon="mdi-book-open-page-variant-outline" /></VAvatar></template>
               <template #append><VChip size="small" variant="tonal">{{ course.status || 'new' }}</VChip></template>
             </VListItem>

@@ -1,19 +1,21 @@
-type CourseDisplayFields = {
+export type CourseDisplayFields = {
   type?: string
   level?: number
   code?: string
   title?: string
 }
 
-const yearLevelLabel = (course: CourseDisplayFields) =>
-  course.type?.startsWith('SCH:V9:') && Number.isInteger(course.level) && Number(course.level) > 0
-    ? `Year ${course.level}`
-    : ''
+const schoolV9Types = ['SCH:V9:PRI', 'SCH:V9:SEC', 'SCH:V9:SEN']
 
-export function displayCourseCode(course: CourseDisplayFields) {
-  return [yearLevelLabel(course), course.code].filter(Boolean).join(' · ')
+export const isSchoolV9Type = (type?: string) => Boolean(type && schoolV9Types.includes(type))
+
+export function yearLevelLabel(course: CourseDisplayFields, allowUntypedYear = false) {
+  const { type, level } = course
+  const hasSchoolYear = isSchoolV9Type(type) || (allowUntypedYear && !type)
+  return hasSchoolYear && level !== undefined && Number.isInteger(level) && level >= 1 && level <= 12
+    ? `Year ${level}` : ''
 }
 
 export function displayCourseTitle(course: CourseDisplayFields, fallback = 'Untitled course') {
-  return [yearLevelLabel(course), course.title || fallback].filter(Boolean).join(' · ')
+  return [course.title || fallback, yearLevelLabel(course)].filter(Boolean).join(' - ')
 }

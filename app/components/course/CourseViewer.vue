@@ -183,7 +183,7 @@ async function load(requestedVersion?: number) {
 }
 
 function unitViewPath(unitId: string) {
-  const mode = props.embedded && isCurrentView.value && course.value?.permissions?.update ? 'edit' : 'view'
+  const mode = !enrolmentPath.value && props.embedded && isCurrentView.value && course.value?.permissions?.update ? 'edit' : 'view'
   const base = enrolmentPath.value ? enrolmentPath.value + coursePath.value : `${coursePath.value}/${versionSegment.value}`
   return `${base}/units/${encodeURIComponent(unitId)}/${mode}`
 }
@@ -200,7 +200,7 @@ onBeforeUnmount(() => { loadRequest++ })
 <template>
   <div v-if="!embedded" class="d-flex align-center ga-3 mb-5">
     <VBtn aria-label="Back to course dashboard" icon="mdi-arrow-left" :to="dashboardPath" variant="text" />
-    <h1 class="text-h5 font-weight-bold">{{ course?.title || 'Course' }}</h1>
+    <h1 class="text-h5 font-weight-bold"><CourseTitle :course="course" fallback="Course" /></h1>
   </div>
 
   <VAlert v-if="error" class="mb-4" color="error" variant="tonal">

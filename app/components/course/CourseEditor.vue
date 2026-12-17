@@ -346,7 +346,7 @@ function blockEditPath(unitId: string, blockId: string) {
   <section v-if="!props.embedded" class="page-header mb-8">
     <div>
       <div class="text-overline text-primary font-weight-bold">LEARNING</div>
-      <h1 class="text-h4 font-weight-bold mt-1">{{ course?.title || 'Edit course' }}</h1>
+      <h1 class="text-h4 font-weight-bold mt-1"><CourseTitle :course="course" fallback="Edit course" /></h1>
     </div>
     <div class="d-flex ga-3">
       <VBtn :to="`/courses/${courseId}/dashboard`" variant="text">Back</VBtn>

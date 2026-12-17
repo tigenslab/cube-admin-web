@@ -4,7 +4,9 @@ const session = useSessionStore()
 const canCreateEnrolment = computed(() => Boolean(
   session.permissions.Enrolment?.includes('create') || session.permissions.all?.includes('manage'),
 ))
-onMounted(() => store.search())
+onMounted(() => watch(() => session.currentProgramType, () => {
+  void store.search().catch(() => { /* The store exposes the request error. */ })
+}, { immediate: true }))
 
 function personName(person?: { first_name?: string; last_name?: string; username?: string; email?: string } | null) {
   if (!person) return 'Unavailable user'
@@ -28,13 +30,13 @@ function personName(person?: { first_name?: string; last_name?: string; username
     <VProgressLinear v-if="store.loading" color="primary" indeterminate />
     <VTable>
       <thead>
-        <tr><th>Course</th><th>Learner</th><th>Trainers</th><th>Enrolled</th><th aria-label="Actions" /></tr>
+        <tr><th>Course</th><th>Learner</th><th>Trainers</th><th>Status</th><th>Enrolled</th><th aria-label="Actions" /></tr>
       </thead>
       <tbody>
         <tr v-for="item in store.enrolments" :key="item.id">
           <td>
             <NuxtLink class="font-weight-medium text-decoration-none" :to="`/enrolments/${encodeURIComponent(item.id)}/dashboard`">
-              {{ item.course?.title || 'Unavailable course' }}
+              <CourseTitle :course="item.course" fallback="Unavailable course" allow-untyped-year />
             </NuxtLink>
             <div class="text-caption text-medium-emphasis">{{ item.course?.code || item.course_id }}</div>
           </td>
@@ -45,6 +47,7 @@ function personName(person?: { first_name?: string; last_name?: string; username
             </div>
             <span v-else class="text-medium-emphasis">No trainers assigned</span>
           </td>
+          <td><VChip class="text-capitalize" size="small" variant="tonal">{{ (item.status || 'new').replaceAll('_', ' ') }}</VChip></td>
           <td class="text-medium-emphasis">{{ item.created_at ? new Date(item.created_at).toLocaleDateString() : '—' }}</td>
           <td class="text-no-wrap">
             <ButtonsBase v-if="item.permissions?.update" :to="`/enrolments/${item.id}/edit`" aria-label="Assign trainers" icon="mdi-account-multiple-plus-outline" size="small" variant="text" />

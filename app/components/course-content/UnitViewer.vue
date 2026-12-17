@@ -10,7 +10,6 @@ import BlockComponentContent from '~/components/course-content/BlockComponentCon
 import { componentIcon, componentLabel } from '~/components/course-content/block-components/registry'
 import { isMultipleChoice, multipleChoiceField, selectedMultipleChoiceIds } from '~/utils/multiple-choice'
 import { displayCourseUnitCode, displayCourseUnitTitle } from '~/utils/course-unit-display'
-import { displayCourseCode, displayCourseTitle } from '~/utils/course-display'
 import type { Enrolment, EnrolmentActivity, EnrolmentStatus, UnitMarkForm } from '~/stores/enrolments'
 
 const route = useRoute()
@@ -28,7 +27,6 @@ const enrolmentsApi = useEnrolmentsStore()
 const session = useSessionStore()
 const course = ref<Course | null>(null)
 const courseUnits = ref<CourseUnitNavigationRow[]>([])
-const catalogueVersions = ref<number[]>([])
 const catalogueCourseId = ref<string | null>(null)
 const unit = ref<CourseResourceItem | null>(null)
 const blocks = ref<CourseResourceItem[]>([])
@@ -57,7 +55,9 @@ const openGroups = ref<string[]>([])
 const openCourseUnitGroups = ref<string[]>([])
 const loading = ref(true)
 const error = ref('')
+const enrolledVersion = ref<number | 'current' | null>(null)
 const selectedVersion = computed(() => {
+  if (enrolmentId) return typeof enrolledVersion.value === 'number' ? enrolledVersion.value : null
   const value = Number(route.params.version || route.query.version)
   return Number.isInteger(value) && value > 0 ? value : null
 })
@@ -84,40 +84,27 @@ const flatCourseUnits = computed(() => {
   visit(courseUnits.value)
   return units
 })
-const versionOptions = computed(() => {
-  if (isCatalogueUnit.value) return catalogueVersions.value.map(version => ({ title: `Version ${version}`, value: String(version) }))
-  const options = (course.value?.versions || [])
-    .slice()
-    .sort((a, b) => b.version - a.version)
-    .map(item => ({ title: `Version ${item.version}`, value: String(item.version) }))
-  if (course.value?.permissions?.update || course.value?.permissions?.change_status) options.unshift({ title: 'Current', value: 'current' })
-  return options
-})
-
 const activeBlock = computed(() => blocks.value.find(block => block.id === activeBlockId.value) || null)
 let componentsRequest = 0
 
-async function findEnrolment() {
-  if (!enrolmentId) return
+async function loadEnrolmentActivity() {
+  const enrolment = activeEnrolment.value
+  if (!enrolment) return
   try {
-    const items = await enrolmentsApi.search()
-    activeEnrolment.value = items.find(item => String(item.id) === enrolmentId && String(item.course_id) === courseId) || null
-    if (activeEnrolment.value) {
-      const history = await enrolmentsApi.activities(activeEnrolment.value.id)
-      activityHistory.value = history
-      answerDrafts.value = {}
-      answerFiles.value = {}
-      for (const activity of history) {
-        const version = activity.activity_data?.course_version
-        if (activity.activity_type === 'answered' && activity.component_id && activity.activity_data
-          && (version === undefined || version === activityCourseVersion.value)) {
-          answerDrafts.value[activity.component_id] = { ...activity.activity_data }
-        }
+    const history = await enrolmentsApi.activities(enrolment.id)
+    activityHistory.value = history
+    answerDrafts.value = {}
+    answerFiles.value = {}
+    for (const activity of history) {
+      const version = activity.activity_data?.course_version
+      if (activity.activity_type === 'answered' && activity.component_id && activity.activity_data
+        && (version === undefined || version === activityCourseVersion.value)) {
+        answerDrafts.value[activity.component_id] = { ...activity.activity_data }
       }
-      await enrolmentsApi.recordActivity(activeEnrolment.value.id, { activity_type: 'view_course' })
-      await recordView('view_unit')
-      if (activeBlockId.value) await recordView('view_block', activeBlockId.value)
     }
+    await enrolmentsApi.recordActivity(enrolment.id, { activity_type: 'view_course' })
+    await recordView('view_unit')
+    if (activeBlockId.value) await recordView('view_block', activeBlockId.value)
   } catch (cause) {
     activityError.value = getApiErrorMessage(cause, 'Unable to load enrolment activity.')
   }
@@ -129,6 +116,7 @@ async function recordView(activity_type: 'view_unit' | 'view_block', blockId?: s
     await enrolmentsApi.recordActivity(activeEnrolment.value.id, {
       activity_type,
       unit_id: unitId,
+      course_version: activityCourseVersion.value ?? undefined,
       ...(blockId ? { block_id: blockId } : {}),
     })
     activityHistory.value = await enrolmentsApi.activities(activeEnrolment.value.id, { unit_id: unitId })
@@ -147,8 +135,7 @@ async function saveAnswer(component: UnitBlockComponent) {
     const saved = await enrolmentsApi.recordActivity(enrolment.id, {
       activity_type: 'answered', unit_id: unitId, block_id: activeBlockId.value || undefined,
       component_id: component.id,
-      ...((isMultipleChoice(component) || component.type === 'A:ESS') && activityCourseVersion.value
-        ? { course_version: activityCourseVersion.value } : {}),
+      course_version: activityCourseVersion.value ?? undefined,
       activity_data: isMultipleChoice(component)
         ? { selected_choice_ids: selectedMultipleChoiceIds(component, answerDrafts.value[component.id]) }
         : answerDrafts.value[component.id] || {},
@@ -169,7 +156,9 @@ async function submitUnit() {
   if (!activeEnrolment.value || !canAnswer.value) return
   activityError.value = ''
   try {
-    await enrolmentsApi.recordActivity(activeEnrolment.value.id, { activity_type: 'completed', unit_id: unitId, activity_data: { completed: true } })
+    await enrolmentsApi.recordActivity(activeEnrolment.value.id, {
+      activity_type: 'completed', unit_id: unitId, course_version: activityCourseVersion.value ?? undefined, activity_data: { completed: true },
+    })
     activeEnrolment.value = await enrolmentsApi.changeStatus(activeEnrolment.value.id, 'submitted')
     activityHistory.value = await enrolmentsApi.activities(activeEnrolment.value.id, { unit_id: unitId })
   } catch (cause) {
@@ -195,6 +184,7 @@ async function markComponent(component: UnitBlockComponent) {
     await enrolmentsApi.markComponent(activeEnrolment.value.id, {
       ...componentMarkFields.value[component.id],
       unit_id: unitId, block_id: activeBlockId.value, component_id: component.id,
+      course_version: activityCourseVersion.value ?? undefined,
     })
     activityHistory.value = await enrolmentsApi.activities(activeEnrolment.value.id, { unit_id: unitId })
   } catch (cause) {
@@ -215,7 +205,9 @@ async function loadUnitMarkForm() {
 async function markUnit(model: UnitMarkForm['model']) {
   const enrolment = activeEnrolment.value
   if (!enrolment || !canMark.value) throw new Error('Unit marking is unavailable.')
-  const result = await enrolmentsApi.markUnit(enrolment.id, { ...model, unit_id: unitId })
+  const result = await enrolmentsApi.markUnit(enrolment.id, {
+    ...model, unit_id: unitId, course_version: activityCourseVersion.value ?? undefined,
+  })
   enrolment.status = result.status
   if (unitMarkForm.value?.id === enrolment.id) {
     unitMarkForm.value = { id: enrolment.id, vjsf: { ...unitMarkForm.value.vjsf, model } }
@@ -329,15 +321,13 @@ async function downloadAttachment(activity: EnrolmentActivity, attachment: { id:
 
 function blockPath(blockId: string) {
   if (enrolmentId) {
-    const path = `/enrolments/${encodeURIComponent(enrolmentId)}/courses/${encodeURIComponent(courseId)}/units/${encodeURIComponent(unitId)}/view/blocks/${encodeURIComponent(blockId)}`
-    return versionSegment.value === 'current' ? path : `${path}?version=${encodeURIComponent(versionSegment.value)}`
+    return `${enrolmentUnitPath(unitId)}/blocks/${encodeURIComponent(blockId)}`
   }
   return `/courses/${encodeURIComponent(courseId)}/${versionSegment.value}/units/${encodeURIComponent(unitId)}/view/blocks/${encodeURIComponent(blockId)}`
 }
 
-function enrolmentUnitPath(targetUnitId: string, version = versionSegment.value) {
-  const base = `/enrolments/${encodeURIComponent(enrolmentId)}/courses/${encodeURIComponent(courseId)}/units/${encodeURIComponent(targetUnitId)}/view`
-  return version === 'current' ? base : `${base}?version=${encodeURIComponent(version)}`
+function enrolmentUnitPath(targetUnitId: string) {
+  return `/enrolments/${encodeURIComponent(enrolmentId)}/courses/${encodeURIComponent(courseId)}/units/${encodeURIComponent(targetUnitId)}/view`
 }
 
 function setCourseUnits(rows: unknown[], unitItems: unknown[] = []) {
@@ -406,14 +396,6 @@ function selectCourseUnit(nextUnitId: string, collapse: () => void) {
   collapse()
 }
 
-async function switchVersion(value: string | number | null) {
-  const segment = String(value || '')
-  if (!segment || segment === versionSegment.value) return
-  await router.push(enrolmentId
-    ? enrolmentUnitPath(unitId, segment)
-    : `/courses/${encodeURIComponent(courseId)}/${segment}/units/${encodeURIComponent(unitId)}/view`)
-}
-
 function selectBlock(blockId: string) {
   activeBlockId.value = blockId
   if (route.params.blockId !== blockId) router.push(blockPath(blockId))
@@ -428,14 +410,25 @@ async function load() {
   error.value = ''
   activeBlockId.value = null
   blockComponents.value = []
+  activeEnrolment.value = null
   try {
-    const courseData = await courses.show(courseId)
+    const enrolled = enrolmentId ? await enrolmentsApi.outline(enrolmentId) : null
+    if (enrolled) {
+      if (String(enrolled.course.id) !== courseId || !enrolled.outline.units.some(item => String(item.unit_id) === unitId)) {
+        throw new Error('This unit is not part of the enrolled course.')
+      }
+      enrolledVersion.value = enrolled.selection
+      activeEnrolment.value = enrolled.enrolment
+      setCourseUnits(enrolled.outline.items, enrolled.outline.units)
+    }
+    const courseData = enrolled?.course ?? await courses.show(courseId)
     course.value = courseData
     catalogueCourseId.value = courseData.catalogue_course_id || null
     if (isCatalogueUnit.value) {
-      const courseSnapshot = await catalogueApi.course(catalogueCourseId.value!, selectedVersion.value || undefined)
-      catalogueVersions.value = courseSnapshot.versions || []
-      setCourseUnits(courseSnapshot.course_units, courseSnapshot.units)
+      if (!enrolled) {
+        const courseSnapshot = await catalogueApi.course(catalogueCourseId.value!, selectedVersion.value || undefined)
+        setCourseUnits(courseSnapshot.course_units, courseSnapshot.units)
+      }
       const snapshot = await catalogueApi.courseUnit(catalogueCourseId.value!, selectedVersion.value || undefined, unitId)
       unit.value = { id: unitId, ...snapshot.unit } as CourseResourceItem
       blocks.value = flattenSnapshotBlocks(snapshot.blocks)
@@ -443,24 +436,24 @@ async function load() {
       catalogueCourseVersion.value = snapshot.course_version
     } else if (selectedVersion.value) {
       const [courseSnapshot, snapshot] = await Promise.all([
-        courses.version(courseId, selectedVersion.value),
+        enrolled ? null : courses.version(courseId, selectedVersion.value),
         courses.versionUnit(courseId, selectedVersion.value, unitId),
       ])
-      setCourseUnits(courseSnapshot.course_units || [], courseSnapshot.units || [])
+      if (courseSnapshot) setCourseUnits(courseSnapshot.course_units || [], courseSnapshot.units || [])
       unit.value = { id: unitId, ...snapshot.unit } as CourseResourceItem
       blocks.value = flattenSnapshotBlocks(snapshot.blocks)
     } else {
       const [unitData, blockData, courseUnitData] = await Promise.all([
         unitsApi.list(courseId),
         unitBlocksApi.list(courseId, unitId),
-        courseUnitsApi.list(courseId),
+        enrolled ? null : courseUnitsApi.list(courseId),
       ])
       unit.value = unitData.items.find(item => item.id === unitId) || null
       blocks.value = blockData.items
-      setCourseUnits(courseUnitData.items, courseUnitData.units)
+      if (courseUnitData) setCourseUnits(courseUnitData.items, courseUnitData.units)
     }
     if (!unit.value) throw new Error('Unit not found.')
-    await findEnrolment()
+    await loadEnrolmentActivity()
     openGroups.value = blocks.value
       .filter(block => ['T:G', 'A:G'].includes(block.type))
       .map(block => block.id)
@@ -494,8 +487,8 @@ function flattenSnapshotBlocks(rows: Record<string, any>[], ancestry = '', resul
 }
 
 onMounted(load)
-watch([() => route.params.version, () => route.query.version], () => {
-  load()
+watch(selectedVersion, () => {
+  if (!enrolmentId) load()
 })
 </script>
 
@@ -505,21 +498,13 @@ watch([() => route.params.version, () => route.query.version], () => {
       <div class="course-title-bar">
         <VBtn aria-label="Back to course dashboard" icon="mdi-arrow-left" :to="courseDashboardPath" variant="text" />
         <div class="course-title-text">
-          <div class="course-title-name">{{ course ? displayCourseTitle(course, 'Course') : 'Course' }}</div>
-          <div v-if="course?.code" class="text-caption text-medium-emphasis">{{ displayCourseCode(course) }}</div>
+          <div class="course-title-name"><CourseTitle :course="course" fallback="Course" /></div>
+          <div v-if="course?.code" class="text-caption text-medium-emphasis">{{ course.code }}</div>
         </div>
         <VSpacer />
-        <VSelect
-          v-if="versionOptions.length"
-          :model-value="versionSegment"
-          :items="versionOptions"
-          class="course-version-select"
-          density="compact"
-          hide-details
-          label="Version"
-          variant="outlined"
-          @update:model-value="switchVersion"
-        />
+        <VChip v-if="enrolmentId && enrolledVersion !== null" size="small" variant="tonal">
+          {{ enrolledVersion === 'current' ? 'Current version' : `Enrolled version ${enrolledVersion}` }}
+        </VChip>
       </div>
     </template>
 
@@ -560,7 +545,7 @@ watch([() => route.params.version, () => route.query.version], () => {
             <VBtn v-bind="props" aria-label="Unit view actions" icon="mdi-dots-vertical" variant="text" />
           </template>
           <VList>
-            <VListItem v-if="!loading && !selectedVersion && !isCatalogueUnit" prepend-icon="mdi-pencil-outline" title="Edit unit" :to="`/courses/${courseId}/current/units/${unitId}/edit`" />
+            <VListItem v-if="!enrolmentId && !loading && !selectedVersion && !isCatalogueUnit" prepend-icon="mdi-pencil-outline" title="Edit unit" :to="`/courses/${courseId}/current/units/${unitId}/edit`" />
             <VDivider class="my-1" />
             <VListItem prepend-icon="mdi-arrow-left" title="Course dashboard" :to="courseDashboardPath" />
           </VList>
@@ -728,7 +713,6 @@ watch([() => route.params.version, () => route.query.version], () => {
 .course-title-bar { display: flex; width: 100%; min-width: 0; align-items: center; gap: 14px; padding: 0 24px; }
 .course-title-text { min-width: 0; line-height: 1.25; }
 .course-title-name { overflow: hidden; font-size: 1rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.course-version-select { flex: none; width: 168px; }
 .course-unit-tree { max-height: calc(100vh - 180px); overflow-y: auto; padding: 4px 8px 8px; }
 .course-unit-tree :deep(.v-list-item) { min-height: 42px; border-radius: 8px; }
 .course-unit-tree :deep(.v-list-item--active) { color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .08); }
@@ -756,13 +740,11 @@ watch([() => route.params.version, () => route.query.version], () => {
 .workspace-empty { margin-top: 10vh; }
 
 @media (max-width: 900px) {
-  .course-version-select { width: 140px; }
   .course-title-bar { gap: 8px; padding-inline: 8px; }
   .viewer-content { padding: 24px 18px 36px; }
 }
 
 @media (max-width: 600px) {
-  .course-version-select { width: 120px; }
   .course-title-bar { gap: 4px; }
   .course-title-name { max-width: 32vw; font-size: .875rem; }
   .course-title-bar :deep(.v-btn) { min-width: 0; padding-inline: 8px; font-size: .75rem; }

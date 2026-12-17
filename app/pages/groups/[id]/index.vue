@@ -8,14 +8,14 @@ const groups = useGroupsStore()
 const users = useUsersStore()
 const courses = useCoursesStore()
 const group = ref<Group | null>(null)
-const itemNames = ref(new Map<string, string>())
+const members = ref(new Map<string, string | Course>())
 const error = ref('')
 const loading = ref(true)
 const deleting = ref(false)
 
 const itemLinks = computed(() => (group.value?.group_items || []).map(id => ({
   id,
-  title: itemNames.value.get(String(id)) || String(id),
+  label: members.value.get(String(id)) || String(id),
   to: group.value?.type === 'user' ? `/users/${encodeURIComponent(id)}` : `/courses/${encodeURIComponent(id)}/dashboard`,
 })))
 
@@ -37,10 +37,10 @@ onMounted(async () => {
     group.value = await groups.show(String(route.params.id))
     if (group.value.type === 'user') {
       const values = await users.index()
-      itemNames.value = new Map(values.map((user: User) => [String(user.id), [user.first_name, user.last_name].filter(Boolean).join(' ') || user.username || user.email || String(user.id)]))
+      members.value = new Map(values.map((user: User) => [String(user.id), [user.first_name, user.last_name].filter(Boolean).join(' ') || user.username || user.email || String(user.id)]))
     } else {
       const values = await courses.search()
-      itemNames.value = new Map(values.map((course: Course) => [String(course.id), [course.code, course.title].filter(Boolean).join(' — ') || course.id]))
+      members.value = new Map(values.map(course => [String(course.id), course]))
     }
   } catch (cause) {
     error.value = getApiErrorMessage(cause, 'Unable to load the group.')
@@ -70,7 +70,12 @@ onMounted(async () => {
       <VCard rounded="xl" variant="flat">
         <VCardTitle class="pa-6">{{ group.type === 'user' ? 'Users' : 'Courses' }} <span class="text-medium-emphasis">({{ itemLinks.length }})</span></VCardTitle>
         <VList v-if="itemLinks.length" lines="two">
-          <VListItem v-for="item in itemLinks" :key="item.id" :to="item.to" :title="item.title" :subtitle="item.id" />
+          <VListItem v-for="item in itemLinks" :key="item.id" :to="item.to" :subtitle="item.id">
+            <template #title>
+              <CourseTitle v-if="typeof item.label !== 'string'" :course="item.label" :fallback="String(item.id)" show-code />
+              <template v-else>{{ item.label }}</template>
+            </template>
+          </VListItem>
         </VList>
         <div v-else class="px-6 pb-6 text-body-2 text-medium-emphasis">This group has no items.</div>
       </VCard>

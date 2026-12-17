@@ -6,7 +6,6 @@ import CourseUnitNavigation from '~/components/course-content/CourseUnitNavigati
 import BlockComponentContent from '~/components/course-content/BlockComponentContent.vue'
 import type { CourseUnitNavigationRow } from '~/components/course-content/CourseUnitNavigation.vue'
 import { displayCourseUnitCode, displayCourseUnitTitle } from '~/utils/course-unit-display'
-import { displayCourseCode, displayCourseTitle } from '~/utils/course-display'
 import { componentIcon, componentLabel } from '~/components/course-content/block-components/registry'
 
 const props = withDefaults(defineProps<{ mode?: 'edit' | 'view' }>(), { mode: 'edit' })
@@ -715,8 +714,8 @@ watch(
       <div class="course-title-bar">
         <VBtn aria-label="Back to course dashboard" icon="mdi-arrow-left" :to="courseRoute" variant="text" />
         <div class="course-title-text">
-          <div class="course-title-name">{{ course ? displayCourseTitle(course, 'Course') : 'Course' }}</div>
-          <div v-if="course?.code" class="text-caption text-medium-emphasis">{{ displayCourseCode(course) }}</div>
+          <div class="course-title-name"><CourseTitle :course="course" fallback="Course" /></div>
+          <div v-if="course?.code" class="text-caption text-medium-emphasis">{{ course.code }}</div>
         </div>
         <VSpacer />
         <VSelect

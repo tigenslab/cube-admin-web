@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { CatalogueCourse, CataloguePackage } from '~/stores/catalogue'
-import { displayCourseCode, displayCourseTitle } from '~/utils/course-display'
 
 const route = useRoute()
 const catalogueApi = useCatalogueStore()
@@ -58,8 +57,8 @@ onMounted(load)
         <VCard class="h-100" :to="`/catalogue/courses/${encodeURIComponent(course.id)}`" rounded="xl" variant="flat">
           <VCardItem class="pa-5">
             <template #prepend><VAvatar class="mr-3" color="secondary" rounded="lg" variant="tonal"><VIcon icon="mdi-book-open-page-variant-outline" /></VAvatar></template>
-            <template #title>{{ displayCourseTitle(course) }}</template>
-            <template #subtitle>{{ displayCourseCode(course) }}</template>
+            <template #title><CourseTitle :course="course" /></template>
+            <template #subtitle>{{ course.code }}</template>
             <template #append><VIcon icon="mdi-chevron-right" /></template>
           </VCardItem>
         </VCard>

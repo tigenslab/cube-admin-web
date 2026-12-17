@@ -259,6 +259,12 @@ export const useSessionStore = defineStore('session', {
       }, 'Unable to change program type.')
     },
 
+    async refreshProgramTypes() {
+      const role = this.currentRole
+      const response = await useApi()<Pick<LoginResponse, 'current_program_type' | 'program_types'>>('/sessions/program-types')
+      if (this.currentRole === role) this.applyProgramContext(response)
+    },
+
     requestPasswordReset(username: string) {
       return this.runApiAction(() => useApi()('/sessions/forgot-token', {
         method: 'POST', body: { username }

@@ -18,7 +18,7 @@ const search = ref('')
 const typeFilter = ref<'all' | 'user' | 'course'>(props.type || 'all')
 const groupTypeLabel = computed(() => props.type === 'user' ? 'users' : props.type === 'course' ? 'courses' : 'users or courses')
 const userNames = ref(new Map<string, string>())
-const courseNames = ref(new Map<string, string>())
+const coursesById = ref(new Map<string, Course>())
 const canCreateGroup = computed(() => Boolean(session.permissions.Group?.includes('create') || session.permissions.all?.includes('manage')))
 
 watch(() => props.type, (value) => {
@@ -44,11 +44,6 @@ const filteredGroups = computed(() => groupsStore.groups.filter(group => {
 }))
 const createGroupTo = computed(() => ({ path: '/groups/create', query: typeFilter.value === 'all' ? {} : { type: typeFilter.value } }))
 
-function memberNames(group: Group) {
-  const names = group.type === 'user' ? userNames.value : courseNames.value
-  return group.group_items.map(id => names.get(String(id)) || String(id))
-}
-
 function typeTitle(type: Group['type']) {
   return type === 'user' ? 'Users' : 'Courses'
 }
@@ -64,7 +59,7 @@ async function loadGroups() {
 onMounted(async () => {
   await Promise.all([loadGroups(), usersStore.index().catch(() => []), coursesStore.search().catch(() => [])])
   userNames.value = new Map(usersStore.users.map((user: User) => [String(user.id), [user.first_name, user.last_name].filter(Boolean).join(' ') || user.username || user.email || String(user.id)]))
-  courseNames.value = new Map(coursesStore.courses.map((course: Course) => [String(course.id), [course.code, course.title].filter(Boolean).join(' — ') || course.id]))
+  coursesById.value = new Map(coursesStore.courses.map(course => [String(course.id), course]))
 })
 </script>
 
@@ -99,9 +94,12 @@ onMounted(async () => {
           <td><NuxtLink class="font-weight-medium" :to="`/groups/${encodeURIComponent(group.id)}`">{{ group.title }}</NuxtLink></td>
           <td><VChip size="small" variant="tonal">{{ typeTitle(group.type) }}</VChip></td>
           <td>
-            <div v-if="memberNames(group).length" class="d-flex flex-wrap ga-1">
-              <VChip v-for="name in memberNames(group).slice(0, 3)" :key="name" size="small" variant="tonal">{{ name }}</VChip>
-              <VChip v-if="memberNames(group).length > 3" size="small" variant="text">+{{ memberNames(group).length - 3 }} more</VChip>
+            <div v-if="group.group_items.length" class="d-flex flex-wrap ga-1">
+              <VChip v-for="id in group.group_items.slice(0, 3)" :key="id" size="small" variant="tonal">
+                <CourseTitle v-if="group.type === 'course'" :course="coursesById.get(String(id))" :fallback="String(id)" show-code />
+                <template v-else>{{ userNames.get(String(id)) || id }}</template>
+              </VChip>
+              <VChip v-if="group.group_items.length > 3" size="small" variant="text">+{{ group.group_items.length - 3 }} more</VChip>
             </div>
             <span v-else class="text-medium-emphasis">No members</span>
           </td>

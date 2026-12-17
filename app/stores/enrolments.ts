@@ -14,6 +14,7 @@ export interface EnrolmentPerson {
 
 export interface EnrolmentCourse {
   id: string
+  type?: Course['type']
   code?: string
   title?: string
   level?: number
@@ -94,12 +95,23 @@ function normalizeTrainerIds(value: unknown): string[] {
 
 export const useEnrolmentsStore = defineStore('enrolments', () => {
   const enrolments = ref<Enrolment[]>([])
+  const session = useSessionStore()
+  const enrolmentProgram = computed(() => session.currentProgramType)
+  let scopeVersion = 0
   const { api, loading, actionLoading, error, request } = useApiActions('The enrolment request could not be completed.')
 
   async function search() {
-    enrolments.value = await request(() => api<Enrolment[]>('/enrolments', { method: 'POST', body: {} }), 'Unable to load enrolments.')
+    const currentScope = scopeVersion
+    const items = await request(() => api<Enrolment[]>('/enrolments', { method: 'POST', body: {} }), 'Unable to load enrolments.')
+    if (currentScope !== scopeVersion) return []
+    enrolments.value = items
     return enrolments.value
   }
+
+  watch([enrolmentProgram, () => session.currentRole], () => {
+    scopeVersion++
+    enrolments.value = []
+  }, { flush: 'sync' })
 
   function outline(id: string) {
     return request(() => api<EnrolmentCourseOutline>(`/enrolments/${encodeURIComponent(id)}/outline`), 'Unable to load this enrolment outline.')
@@ -174,7 +186,7 @@ export const useEnrolmentsStore = defineStore('enrolments', () => {
     return request(() => api<{ vjsf: UnitMarkForm }>(`/enrolments/${encodeURIComponent(id)}/mark-unit`), 'Unable to load the marking form.')
   }
 
-  async function markUnit(id: string, data: { unit_id: string } & UnitMarkForm['model']) {
+  async function markUnit(id: string, data: { unit_id: string; course_version?: number } & UnitMarkForm['model']) {
     const result = await request(() => api<{ status: EnrolmentStatus }>(`/enrolments/${encodeURIComponent(id)}/mark-unit`, { method: 'POST', body: data }), 'Unable to save unit marking.', `mark_unit_${id}`)
     const index = enrolments.value.findIndex(item => item.id === id)
     if (index !== -1) enrolments.value[index] = { ...enrolments.value[index], status: result.status }

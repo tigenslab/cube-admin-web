@@ -15,6 +15,7 @@ const roleOptions = computed(() => session.roles.map(role => ({
 const roleError = ref('')
 const changingRole = ref(false)
 const changingProgram = ref(false)
+const loadingPrograms = ref(false)
 const programError = ref('')
 const currentProgramLabel = computed(() => {
   const program = session.programTypes.find(option => option.key === session.currentProgramType)
@@ -36,16 +37,29 @@ async function changeRole(role: string) {
 }
 
 async function changeProgramType(type: string) {
-  if (type === session.currentProgramType || changingProgram.value || changingRole.value) return
+  if (type === session.currentProgramType || changingProgram.value || changingRole.value || loadingPrograms.value) return
   changingProgram.value = true
   programError.value = ''
   try {
     await session.changeProgramType(type)
-    await navigateTo('/')
+    await navigateTo(session.canCreateCourses ? '/' : '/enrolments')
   } catch (cause) {
     programError.value = getApiErrorMessage(cause, 'Unable to change program type.')
   } finally {
     changingProgram.value = false
+  }
+}
+
+async function refreshProgramTypes(open: boolean) {
+  if (!open || !session.canChangeProgramType || session.canCreateCourses || changingRole.value || changingProgram.value || loadingPrograms.value) return
+  loadingPrograms.value = true
+  programError.value = ''
+  try {
+    await session.refreshProgramTypes()
+  } catch (cause) {
+    programError.value = getApiErrorMessage(cause, 'Unable to load Program Types.')
+  } finally {
+    loadingPrograms.value = false
   }
 }
 const initials = computed(() => {
@@ -66,7 +80,7 @@ async function logout() {
 </script>
 
 <template>
-  <VMenu>
+  <VMenu @update:model-value="refreshProgramTypes">
     <template #activator="{ props }">
       <VBtn class="account-button" v-bind="props" variant="text">
         <VAvatar color="primary" size="36">
@@ -87,7 +101,7 @@ async function logout() {
           v-for="role in roleOptions"
           :key="role.value"
           :active="session.currentRole === role.value"
-          :disabled="changingRole || changingProgram"
+          :disabled="changingRole || changingProgram || loadingPrograms"
           :title="role.title"
           rounded="lg"
           @click="changeRole(role.value)"
@@ -106,7 +120,7 @@ async function logout() {
         <VProgressLinear v-if="changingRole" class="mx-4" color="primary" indeterminate />
         <VAlert v-if="roleError" class="mx-4 my-2" density="compact" type="error">{{ roleError }}</VAlert>
       </template>
-      <template v-if="session.canChangeProgramType && session.programTypes.length > 1">
+      <template v-if="session.canChangeProgramType && !loadingPrograms && session.programTypes.length > 1">
         <VDivider class="my-1" />
         <VListSubheader>Program Type</VListSubheader>
         <VListItem
@@ -114,7 +128,7 @@ async function logout() {
           :key="program.key"
           :active="session.currentProgramType === program.key"
           :disabled="changingProgram || changingRole"
-          :title="program.shortLabel"
+          :title="program.shortLabel || program.label"
           rounded="lg"
           @click="changeProgramType(program.key)"
         >
@@ -122,9 +136,9 @@ async function logout() {
             <VRadio :model-value="session.currentProgramType" :value="program.key" color="primary" density="compact" hide-details tabindex="-1" />
           </template>
         </VListItem>
-        <VProgressLinear v-if="changingProgram" class="mx-4" color="primary" indeterminate />
-        <VAlert v-if="programError" class="mx-4 my-2" density="compact" type="error">{{ programError }}</VAlert>
       </template>
+      <VProgressLinear v-if="changingProgram || loadingPrograms" class="mx-4" color="primary" indeterminate />
+      <VAlert v-if="programError" class="mx-4 my-2" density="compact" type="error">{{ programError }}</VAlert>
       <VListItem prepend-icon="mdi-account-outline" title="My profile" to="/profile" />
       <VListItem prepend-icon="mdi-cog-outline" title="Preferences" />
       <VDivider />

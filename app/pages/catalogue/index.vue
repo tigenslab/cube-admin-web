@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { CatalogueCourse, CataloguePackage } from '~/stores/catalogue'
 import type { PackageType } from '~/stores/packages'
+import { displayCourseTitle } from '~/utils/course-display'
 
 const catalogueApi = useCatalogueStore()
 const session = useSessionStore()
@@ -10,6 +11,15 @@ const search = ref('')
 const loading = ref(true)
 const error = ref('')
 let request = 0
+const searchQuery = computed(() => (search.value || '').trim().toLowerCase())
+const packagesById = computed(() => new Map(packages.value.map(item => [item.id, item])))
+
+const visibleCourses = computed(() => courses.value.filter(course => {
+  if (session.canCreateCourses && course.type !== session.currentProgramType) return false
+  const packageTitle = course.package_id ? packagesById.value.get(course.package_id)?.title : ''
+  return [displayCourseTitle(course), course.code, packageTitle]
+    .join(' ').toLowerCase().includes(searchQuery.value)
+}))
 
 const categories: { type: PackageType; title: string; description: string; icon: string }[] = [
   { type: 'SCH:V9:PRI', title: 'Primary School (Grades 1–6)', description: 'Courses for school year levels.', icon: 'mdi-school' },
@@ -20,7 +30,7 @@ const categories: { type: PackageType; title: string; description: string; icon:
 ]
 
 const packagesByCategory = computed(() => {
-  const query = (search.value || '').trim().toLowerCase()
+  const query = searchQuery.value
   return categories.filter(category => !session.canCreateCourses || category.type === session.currentProgramType).map(category => ({
     ...category,
     packages: packages.value.filter(item => item.type === category.type)
@@ -73,13 +83,34 @@ onBeforeUnmount(() => { request++ })
     class="catalogue-search mb-8"
     clearable
     hide-details
-    label="Search packages"
+    label="Search courses and packages"
     prepend-inner-icon="mdi-magnify"
     rounded="lg"
     variant="solo-filled"
   />
 
   <VProgressLinear v-if="loading" class="mb-4" color="primary" indeterminate />
+
+  <section v-if="!loading && !error" class="mb-8">
+    <h2 class="text-h5 font-weight-bold mb-4">Courses</h2>
+    <VCard rounded="xl" variant="flat">
+      <VList v-if="visibleCourses.length" lines="two">
+        <VListItem
+          v-for="course in visibleCourses"
+          :key="course.id"
+          :to="`/catalogue/courses/${encodeURIComponent(course.id)}`"
+          :subtitle="course.code"
+          prepend-icon="mdi-book-open-page-variant-outline"
+          append-icon="mdi-chevron-right"
+        >
+          <template #title><CourseTitle :course="course" /></template>
+        </VListItem>
+      </VList>
+      <VCardText v-else class="text-medium-emphasis">
+        {{ searchQuery ? 'No courses match your search.' : 'No published courses are available for the current Program Type.' }}
+      </VCardText>
+    </VCard>
+  </section>
 
   <section v-for="category in packagesByCategory" :key="category.type" class="mb-10">
     <div class="d-flex align-center ga-3 mb-4">

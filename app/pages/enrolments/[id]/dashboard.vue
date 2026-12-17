@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { Enrolment, EnrolmentCourseOutline } from '~/stores/enrolments'
 import CourseViewer from '~/components/course/CourseViewer.vue'
+import { isSchoolV9Type } from '~/utils/course-display'
 
 const route = useRoute()
 const enrolmentsApi = useEnrolmentsStore()
+const courses = useCoursesStore()
 const dashboard = ref<EnrolmentCourseOutline | null>(null)
 const enrolment = computed(() => dashboard.value?.enrolment)
 const loading = ref(true)
@@ -17,7 +19,13 @@ function personName(person?: Enrolment['learner']) {
 
 onMounted(async () => {
   try {
-    dashboard.value = await enrolmentsApi.outline(enrolmentId)
+    const outline = await enrolmentsApi.outline(enrolmentId)
+    dashboard.value = outline
+    if (isSchoolV9Type(outline.course.type) && outline.course.level == null) {
+      const cachedLevel = enrolmentsApi.enrolments.find(item => item.id === enrolmentId)?.course?.level
+      const level = cachedLevel ?? (await courses.show(outline.course.id).catch(() => null))?.level
+      if (level != null) dashboard.value = { ...outline, course: { ...outline.course, level } }
+    }
     void enrolmentsApi.recordActivity(enrolmentId, { activity_type: 'view_course' }).catch(cause => {
       error.value = getApiErrorMessage(cause, 'Unable to record the course view.')
     })
@@ -33,7 +41,7 @@ onMounted(async () => {
   <section class="page-header mb-6">
     <div>
       <div class="text-overline text-primary font-weight-bold">ENROLMENT</div>
-      <h1 class="text-h4 font-weight-bold mt-1">{{ dashboard?.course.title || 'Enrolment dashboard' }}</h1>
+      <h1 class="text-h4 font-weight-bold mt-1"><CourseTitle :course="dashboard?.course" fallback="Enrolment dashboard" /></h1>
       <p v-if="enrolment" class="text-body-1 text-medium-emphasis mt-2">
         {{ personName(enrolment.learner) }} · {{ (enrolment.status || 'new').replaceAll('_', ' ') }}
       </p>
