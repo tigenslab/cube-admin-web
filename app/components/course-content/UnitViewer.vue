@@ -97,7 +97,7 @@ async function loadEnrolmentActivity() {
     answerFiles.value = {}
     for (const activity of history) {
       const version = activity.activity_data?.course_version
-      if (activity.activity_type === 'answered' && activity.component_id && activity.activity_data
+      if (activity.activity_type === 'submission_component' && activity.component_id && activity.activity_data
         && (version === undefined || version === activityCourseVersion.value)) {
         answerDrafts.value[activity.component_id] = { ...activity.activity_data }
       }
@@ -133,7 +133,7 @@ async function saveAnswer(component: UnitBlockComponent) {
   try {
     const files = component.type === 'A:ESS' ? answerFiles.value[component.id] || [] : []
     const saved = await enrolmentsApi.recordActivity(enrolment.id, {
-      activity_type: 'answered', unit_id: unitId, block_id: activeBlockId.value || undefined,
+      activity_type: 'submission_component', unit_id: unitId, block_id: activeBlockId.value || undefined,
       component_id: component.id,
       course_version: activityCourseVersion.value ?? undefined,
       activity_data: isMultipleChoice(component)
@@ -156,10 +156,9 @@ async function submitUnit() {
   if (!activeEnrolment.value || !canAnswer.value) return
   activityError.value = ''
   try {
-    await enrolmentsApi.recordActivity(activeEnrolment.value.id, {
-      activity_type: 'completed', unit_id: unitId, course_version: activityCourseVersion.value ?? undefined, activity_data: { completed: true },
+    activeEnrolment.value = await enrolmentsApi.changeStatus(activeEnrolment.value.id, 'submitted', {
+      unit_id: unitId, course_version: activityCourseVersion.value ?? undefined,
     })
-    activeEnrolment.value = await enrolmentsApi.changeStatus(activeEnrolment.value.id, 'submitted')
     activityHistory.value = await enrolmentsApi.activities(activeEnrolment.value.id, { unit_id: unitId })
   } catch (cause) {
     activityError.value = getApiErrorMessage(cause, 'Unable to submit this unit for marking.')

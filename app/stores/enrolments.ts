@@ -37,7 +37,7 @@ export interface Enrolment {
 }
 
 export type EnrolmentStatus = 'new' | 'in_progress' | 'submitted' | 'marking_pending' | 'not_yet_competent' | 'not_competent' | 'draft_not_competent' | 'competent' | 'draft_competent' | 'max_attempts_exceeded'
-export type EnrolmentActivityType = 'view_course' | 'view_unit' | 'view_block' | 'answered' | 'completed' | 'status_changed' | 'marked_component' | 'marked_unit'
+export type EnrolmentActivityType = 'view_course' | 'view_unit' | 'view_block' | 'submission_component' | 'update_enrolment_status' | 'grading_component'
 
 export interface EnrolmentActivity {
   id: string
@@ -149,7 +149,7 @@ export const useEnrolmentsStore = defineStore('enrolments', () => {
   }
 
   function recordActivity(id: string, data: {
-    activity_type: Extract<EnrolmentActivityType, 'view_course' | 'view_unit' | 'view_block' | 'answered' | 'completed'>
+    activity_type: Extract<EnrolmentActivityType, 'view_course' | 'view_unit' | 'view_block' | 'submission_component'>
     course_version?: number
     unit_id?: string
     block_id?: string
@@ -172,8 +172,8 @@ export const useEnrolmentsStore = defineStore('enrolments', () => {
     return request(() => api<Blob>(path, { responseType: 'blob' }), 'Unable to download attachment.')
   }
 
-  async function changeStatus(id: string, status: EnrolmentStatus) {
-    const updated = await request(() => api<Enrolment>(`/enrolments/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: { status } }), 'Unable to update enrolment status.', `status_${id}`)
+  async function changeStatus(id: string, status: EnrolmentStatus, details: { unit_id?: string; course_version?: number } = {}) {
+    const updated = await request(() => api<Enrolment>(`/enrolments/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: { status, ...details } }), 'Unable to update enrolment status.', `status_${id}`)
     const index = enrolments.value.findIndex(item => item.id === id)
     if (index !== -1) enrolments.value[index] = { ...enrolments.value[index], ...updated }
     return updated
