@@ -1,7 +1,8 @@
 <script setup lang="ts">
 definePageMeta({ layout: 'auth' })
 
-const { data: forms, error: formError } = useSessionForms()
+const { data: forgotSchema, error: forgotError } = useSessionForm('/forgot/new')
+const { data: resetSchema, error: resetError, execute: loadResetForm } = useSessionForm('/reset-password/new', false)
 const requestForm = ref({ username: '' })
 const resetForm = ref({ confirmation_code: '', password: '', password_confirmation: '' })
 const loading = ref(false)
@@ -11,13 +12,14 @@ const completed = ref(false)
 const session = useSessionStore()
 
 async function submit() {
-  if (!forms.value?.forgot || !requestForm.value.username || loading.value) return
+  if (!forgotSchema.value || !requestForm.value.username || loading.value) return
   loading.value = true
   error.value = null
 
   try {
     await session.requestPasswordReset(requestForm.value.username)
     codeSent.value = true
+    await loadResetForm()
   } catch (cause) {
     error.value = getApiErrorMessage(cause, 'Unable to process your request. Please try again.')
   } finally {
@@ -26,7 +28,7 @@ async function submit() {
 }
 
 async function resetPassword() {
-  if (!forms.value?.reset || loading.value) return
+  if (!resetSchema.value || loading.value) return
   if (resetForm.value.password !== resetForm.value.password_confirmation) {
     error.value = 'Passwords do not match.'
     return
@@ -55,7 +57,7 @@ async function resetPassword() {
     <VBtn class="mb-6" prepend-icon="mdi-arrow-left" size="small" to="/sessions/login" variant="text">Back to sign in</VBtn>
     <SessionsPageHeading description="Enter your username and we’ll help you reset your password." eyebrow="ACCOUNT RECOVERY" title="Forgot password?" />
 
-    <VAlert v-if="error || formError" class="mt-6" color="error" density="compact" icon="mdi-alert-circle-outline" variant="tonal">
+    <VAlert v-if="error || forgotError || resetError" class="mt-6" color="error" density="compact" icon="mdi-alert-circle-outline" variant="tonal">
       {{ error || 'Unable to load the password form.' }}
     </VAlert>
     <VAlert v-else-if="completed" class="mt-6" color="success" density="compact" icon="mdi-check-circle-outline" variant="tonal">
@@ -66,7 +68,7 @@ async function resetPassword() {
       v-if="!codeSent"
       v-model="requestForm"
       class="mt-8"
-      :schema="forms?.forgot"
+      :schema="forgotSchema"
       :save-form="submit"
       :can-submit="model => Boolean(model.username)"
       :busy="loading"
@@ -77,7 +79,7 @@ async function resetPassword() {
       v-else-if="!completed"
       v-model="resetForm"
       class="mt-8"
-      :schema="forms?.reset"
+      :schema="resetSchema"
       :save-form="resetPassword"
       :can-submit="model => Boolean(model.confirmation_code && model.password && model.password_confirmation)"
       :busy="loading"

@@ -2,11 +2,11 @@
 definePageMeta({ layout: 'auth' })
 
 const session = useSessionStore()
-const { data: forms, error: formError } = useSessionForms()
+const { data: formSchema, error: formError } = useSessionForm('/new-password/new')
 const form = ref({ password: '', password_confirmation: '' })
 
 function setPassword() {
-  if (!forms.value?.newPassword) return
+  if (!formSchema.value) return
   session.setPassword()
 }
 </script>
@@ -24,7 +24,7 @@ function setPassword() {
     <FormsVjsfInlineForm
       v-model="form"
       class="mt-8"
-      :schema="forms?.newPassword"
+      :schema="formSchema"
       :save-form="setPassword"
       :can-submit="model => Boolean(model.password && model.password_confirmation)"
       save-label="Set password"

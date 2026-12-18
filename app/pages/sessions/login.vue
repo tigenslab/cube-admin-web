@@ -8,7 +8,7 @@ definePageMeta({ layout: 'auth' })
 const session = useSessionStore()
 const { error, lastAction } = storeToRefs(session)
 const form = ref({ username: session.username, password: '' })
-const { data: forms, error: formError } = useSessionForms()
+const { data: loginSchema, error: formError } = useSessionForm('/login/new')
 const showPassword = ref(false)
 const formOptions = computed(() => ({
   context: { showPassword: showPassword.value },
@@ -26,7 +26,7 @@ const formOptions = computed(() => ({
 }))
 
 async function login() {
-  if (!forms.value?.login || session.loading) return
+  if (!loginSchema.value || session.loading) return
   session.username = form.value.username || ''
   try {
     await session.login({
@@ -55,7 +55,7 @@ async function login() {
     <FormsVjsfInlineForm
       v-model="form"
       class="mt-8"
-      :schema="forms?.login"
+      :schema="loginSchema"
       :options="formOptions"
       :save-form="login"
       :can-submit="model => Boolean(model.username && model.password)"

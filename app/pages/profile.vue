@@ -1,6 +1,11 @@
 <script setup lang="ts">
 const session = useSessionStore()
-const { data: forms, error: formError } = useSessionForms()
+const { data: profileSchema, error: profileError } = useSessionForm('/user/edit')
+const { data: emailSchema, error: emailFormError } = useSessionForm('/user/email-verification/new')
+const { data: phoneSchema, error: phoneFormError } = useSessionForm('/user/phone-verification/new')
+const { data: emailVerificationSchema, error: emailVerificationError, execute: loadEmailVerificationForm } = useSessionForm('/user/email-verification/confirm/new', false)
+const { data: phoneVerificationSchema, error: phoneVerificationError, execute: loadPhoneVerificationForm } = useSessionForm('/user/phone-verification/confirm/new', false)
+const formError = computed(() => profileError.value || emailFormError.value || phoneFormError.value || emailVerificationError.value || phoneVerificationError.value)
 const emailForm = ref({ email: session.user?.email ?? '' })
 const phoneForm = ref({ phone: session.user?.phone ?? '' })
 const profileForm = ref({ first_name: '', last_name: '' })
@@ -32,6 +37,7 @@ async function requestEmailVerification() {
   try {
     await session.requestEmailVerification(emailForm.value.email)
     verificationSent.value = true
+    await loadEmailVerificationForm()
     message.value = 'A verification code was sent to your new email address.'
   } catch (error) {
     message.value = getApiErrorMessage(error, 'Unable to update your email address.')
@@ -52,6 +58,7 @@ async function requestPhoneVerification() {
   try {
     await session.requestPhoneVerification(phoneForm.value.phone)
     phoneVerificationSent.value = true
+    await loadPhoneVerificationForm()
     message.value = 'A verification code was sent to your phone number.'
   } catch (error) {
     message.value = getApiErrorMessage(error, 'Unable to update your phone number.')
@@ -82,14 +89,14 @@ async function verifyPhone() {
           <h2 class="text-h6">Account details</h2>
           <VProgressLinear v-if="loading" class="mt-5" color="primary" indeterminate />
           <VAlert v-else-if="formError" class="mt-4" color="error" variant="tonal">Unable to load profile forms.</VAlert>
-          <template v-else-if="forms">
-            <FormsVjsfInlineForm v-model="profileForm" :schema="forms.profile" :save-form="session.updateProfile" class="mt-5" save-label="Save profile" cancel-label="Cancel" reset-on-cancel success-message="Your profile has been updated." />
-            <FormsVjsfInlineForm v-model="emailForm" :schema="forms.email" :save-form="requestEmailVerification" :can-submit="model => Boolean(model.email)" class="mt-4" save-label="Update email" />
-            <FormsVjsfInlineForm v-model="phoneForm" :schema="forms.phone" :save-form="requestPhoneVerification" :can-submit="model => Boolean(model.phone)" class="mt-4" save-label="Update phone" />
+          <template v-else-if="profileSchema && emailSchema && phoneSchema">
+            <FormsVjsfInlineForm v-model="profileForm" :schema="profileSchema" :save-form="session.updateProfile" class="mt-5" save-label="Save profile" cancel-label="Cancel" reset-on-cancel success-message="Your profile has been updated." />
+            <FormsVjsfInlineForm v-model="emailForm" :schema="emailSchema" :save-form="requestEmailVerification" :can-submit="model => Boolean(model.email)" class="mt-4" save-label="Update email" />
+            <FormsVjsfInlineForm v-model="phoneForm" :schema="phoneSchema" :save-form="requestPhoneVerification" :can-submit="model => Boolean(model.phone)" class="mt-4" save-label="Update phone" />
           </template>
           <VAlert v-if="message" class="mt-4" density="compact" variant="tonal">{{ message }}</VAlert>
-          <FormsVjsfInlineForm v-if="verificationSent" v-model="emailVerification" :schema="forms?.verification" :save-form="verifyEmail" :can-submit="model => Boolean(model.code)" class="mt-4" save-label="Verify email" />
-          <FormsVjsfInlineForm v-if="phoneVerificationSent" v-model="phoneVerification" :schema="forms?.verification" :save-form="verifyPhone" :can-submit="model => Boolean(model.code)" class="mt-4" save-label="Verify phone" />
+          <FormsVjsfInlineForm v-if="verificationSent" v-model="emailVerification" :schema="emailVerificationSchema" :save-form="verifyEmail" :can-submit="model => Boolean(model.code)" class="mt-4" save-label="Verify email" />
+          <FormsVjsfInlineForm v-if="phoneVerificationSent" v-model="phoneVerification" :schema="phoneVerificationSchema" :save-form="verifyPhone" :can-submit="model => Boolean(model.code)" class="mt-4" save-label="Verify phone" />
         </VCard>
       </VCol>
       <VCol cols="12" md="6">

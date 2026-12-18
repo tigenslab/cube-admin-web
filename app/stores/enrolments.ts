@@ -25,6 +25,7 @@ export interface Enrolment {
   account_id: string
   course_id: string
   course_version?: number
+  attempt?: number
   learner_id: string
   trainer_ids: string[]
   status: EnrolmentStatus
@@ -48,8 +49,10 @@ export interface EnrolmentActivity {
   block_id?: string
   component_id?: string
   activity_type: EnrolmentActivityType
+  attempt?: number
   activity_data?: Record<string, unknown>
   created_at: string
+  updated_at?: string
 }
 
 export interface EnrolmentForm {

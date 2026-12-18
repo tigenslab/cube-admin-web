@@ -45,12 +45,16 @@ const unitMarkForm = shallowRef<{ id: string; vjsf: UnitMarkForm } | null>(null)
 const componentMarkFields = ref<Record<string, Record<string, unknown>>>({})
 const componentMarkSaving = ref<Record<string, boolean>>({})
 const isLearner = computed(() => String(session.currentRole || '').toLowerCase() === 'learner')
-const canAnswer = computed(() => Boolean(activeEnrolment.value && isLearner.value && ['new', 'in_progress'].includes(activeEnrolment.value.status || 'new')))
+const canAnswer = computed(() => Boolean(activeEnrolment.value && isLearner.value && activeEnrolment.value.status === 'in_progress'))
+const canStart = computed(() => Boolean(activeEnrolment.value && isLearner.value && activeEnrolment.value.status === 'new'))
 const canRetry = computed(() => Boolean(activeEnrolment.value && isLearner.value && activeEnrolment.value.status === 'not_yet_competent'))
 const canMark = computed(() => Boolean(activeEnrolment.value
-  && (String(session.currentRole || '').toLowerCase() === 'trainer' || session.permissions.Enrolment?.includes('update') || session.permissions.all?.includes('manage'))
-  && ['submitted', 'marking_pending', 'draft_competent', 'draft_not_competent'].includes(activeEnrolment.value.status || 'new')))
-const unitActivityHistory = computed(() => activityHistory.value.filter(activity => String(activity.unit_id || '') === unitId).slice().reverse())
+  && String(session.currentRole || '').toLowerCase() === 'trainer'
+  && ['submitted', 'marking_pending'].includes(activeEnrolment.value.status || 'new')))
+const canRecordActivity = computed(() => canAnswer.value || canMark.value)
+const unitActivityHistory = computed(() => activityHistory.value.filter(activity =>
+  String(activity.enrolment_id) === enrolmentId && String(activity.unit_id || '') === unitId,
+).slice().reverse())
 const openGroups = ref<string[]>([])
 const openCourseUnitGroups = ref<string[]>([])
 const loading = ref(true)
@@ -97,11 +101,12 @@ async function loadEnrolmentActivity() {
     answerFiles.value = {}
     for (const activity of history) {
       const version = activity.activity_data?.course_version
-      if (activity.activity_type === 'submission_component' && activity.component_id && activity.activity_data
+      if (activity.activity_type === 'submission_component' && activity.attempt === enrolment.attempt && activity.component_id && activity.activity_data
         && (version === undefined || version === activityCourseVersion.value)) {
         answerDrafts.value[activity.component_id] = { ...activity.activity_data }
       }
     }
+    if (!canRecordActivity.value) return
     await enrolmentsApi.recordActivity(enrolment.id, { activity_type: 'view_course' })
     await recordView('view_unit')
     if (activeBlockId.value) await recordView('view_block', activeBlockId.value)
@@ -111,7 +116,7 @@ async function loadEnrolmentActivity() {
 }
 
 async function recordView(activity_type: 'view_unit' | 'view_block', blockId?: string) {
-  if (!activeEnrolment.value) return
+  if (!activeEnrolment.value || !canRecordActivity.value) return
   try {
     await enrolmentsApi.recordActivity(activeEnrolment.value.id, {
       activity_type,
@@ -141,7 +146,6 @@ async function saveAnswer(component: UnitBlockComponent) {
         : answerDrafts.value[component.id] || {},
     }, files)
     if (files.length) answerFiles.value[component.id] = []
-    if (enrolment.status === 'new') enrolment.status = 'in_progress'
     activityHistory.value = [...activityHistory.value.filter(item => item.id !== saved.id), saved]
     const history = await enrolmentsApi.activities(enrolment.id, { unit_id: unitId })
     activityHistory.value = history.some(item => item.id === saved.id) ? history : [...history, saved]
@@ -166,10 +170,17 @@ async function submitUnit() {
 }
 
 async function startAnotherAttempt() {
-  if (!activeEnrolment.value || !canRetry.value) return
+  if (!activeEnrolment.value || (!canRetry.value && !canStart.value)) return
   activityError.value = ''
   try {
     activeEnrolment.value = await enrolmentsApi.changeStatus(activeEnrolment.value.id, 'in_progress')
+    answerDrafts.value = {}
+    answerFiles.value = {}
+    for (const component of blockComponents.value) {
+      if (component.activity_forms?.submission_component) {
+        answerDrafts.value[component.id] = formDefaults(component.activity_forms.submission_component)
+      }
+    }
   } catch (cause) {
     activityError.value = getApiErrorMessage(cause, 'Unable to start another attempt.')
   }
@@ -410,6 +421,7 @@ async function load() {
   activeBlockId.value = null
   blockComponents.value = []
   activeEnrolment.value = null
+  activityHistory.value = []
   try {
     const enrolled = enrolmentId ? await enrolmentsApi.outline(enrolmentId) : null
     if (enrolled) {
@@ -569,9 +581,10 @@ watch(selectedVersion, () => {
     <main class="viewer-main">
       <section class="viewer-content">
         <VAlert v-if="activityError" class="mb-4" color="error" variant="tonal">{{ activityError }}</VAlert>
-        <div v-if="canAnswer || canRetry || canMark" class="d-flex flex-wrap align-center justify-end ga-2 mb-5">
+        <div v-if="canAnswer || canStart || canRetry || canMark" class="d-flex flex-wrap align-center justify-end ga-2 mb-5">
           <VChip v-if="activeEnrolment" size="small" variant="tonal">{{ (activeEnrolment.status || 'new').replaceAll('_', ' ') }}</VChip>
           <VBtn v-if="canAnswer" color="primary" prepend-icon="mdi-send-outline" variant="flat" @click="submitUnit">Submit unit</VBtn>
+          <VBtn v-if="canStart" color="primary" prepend-icon="mdi-play" variant="flat" @click="startAnotherAttempt">Start learning</VBtn>
           <VBtn v-if="canRetry" color="primary" prepend-icon="mdi-refresh" variant="flat" @click="startAnotherAttempt">Start another attempt</VBtn>
           <VBtn v-if="canMark" prepend-icon="mdi-clipboard-check-outline" variant="outlined" @click="unitMarkDialog = true">Mark unit</VBtn>
         </div>
@@ -651,7 +664,7 @@ watch(selectedVersion, () => {
             <VList density="compact">
               <VListItem v-for="activity in unitActivityHistory" :key="activity.id" :title="activity.activity_type.replaceAll('_', ' ')">
                 <template #subtitle>
-                  {{ new Date(activity.created_at).toLocaleString() }} · {{ activity.user_id }}<span v-if="activity.activity_data?.feedback || activity.activity_data?.answer"> · {{ String(activity.activity_data.feedback || activity.activity_data.answer) }}</span>
+                  {{ new Date(activity.updated_at || activity.created_at).toLocaleString() }} · {{ activity.user_id }}<span v-if="activity.activity_data?.feedback || activity.activity_data?.answer"> · {{ String(activity.activity_data.feedback || activity.activity_data.answer) }}</span>
                 </template>
                 <div v-if="activityAttachments(activity).length" class="d-flex flex-wrap ga-2 py-2">
                   <VBtn

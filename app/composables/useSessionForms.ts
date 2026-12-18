@@ -1,8 +1,8 @@
 import type { ApiFormSchema } from '~/types/api-form'
 
-export function useSessionForms() {
+export function useSessionForm(path: string, immediate = true) {
   const api = useApi()
-  return useAsyncData('session-form-schemas', () =>
-    api<{ forms: Record<string, ApiFormSchema> }>('/sessions/forms').then(({ forms }) => forms),
-  { server: false })
+  return useAsyncData(`session-form-${path}`, () =>
+    api<{ vjsf: { schema: ApiFormSchema } }>(`/sessions${path}`).then(({ vjsf }) => vjsf.schema),
+  { server: false, immediate })
 }

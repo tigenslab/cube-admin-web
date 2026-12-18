@@ -2,12 +2,12 @@
 definePageMeta({ layout: 'auth' })
 
 const session = useSessionStore()
-const { data: forms, error: formError } = useSessionForms()
+const { data: formSchema, error: formError } = useSessionForm('/change-password/edit')
 const form = ref({ current_password: '', new_password: '', password_confirmation: '' })
 const error = ref<string | null>(null)
 
 async function changePassword() {
-  if (!forms.value?.changePassword) return
+  if (!formSchema.value) return
   error.value = null
   if (form.value.new_password !== form.value.password_confirmation) {
     error.value = 'New passwords do not match.'
@@ -39,7 +39,7 @@ async function changePassword() {
     <FormsVjsfInlineForm
       v-model="form"
       class="mt-8"
-      :schema="forms?.changePassword"
+      :schema="formSchema"
       :save-form="changePassword"
       :can-submit="model => Boolean(model.current_password && model.new_password && model.password_confirmation)"
       :busy="session.loading"
