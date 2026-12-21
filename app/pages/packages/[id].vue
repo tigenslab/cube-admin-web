@@ -49,6 +49,8 @@ onMounted(load)
   <VBtn class="mb-5" prepend-icon="mdi-arrow-left" to="/packages" variant="text">All packages</VBtn>
 
   <VProgressLinear v-if="loading" class="mb-5" color="primary" indeterminate />
+  <VAlert v-if="route.query.curriculum_import === 'queued'" class="mb-5" type="info" variant="tonal">Course created. Curriculum import is queued; check notifications for its result.</VAlert>
+  <VAlert v-if="route.query.curriculum_import === 'failed'" class="mb-5" type="warning" variant="tonal">Course created, but the curriculum import could not be confirmed. Contact an administrator before trying again.</VAlert>
   <VAlert v-if="error" class="mb-5" color="error" variant="tonal">
     {{ error }} <VBtn size="small" variant="text" @click="load">Retry</VBtn>
   </VAlert>

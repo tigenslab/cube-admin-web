@@ -3,6 +3,7 @@ import type { Course, CourseOutlineSnapshot } from '~/stores/courses'
 import type { CatalogueOutlineRow, CatalogueUnitSnapshot } from '~/stores/catalogue'
 import type { EnrolmentCourseOutline } from '~/stores/enrolments'
 import CatalogueOutline from '~/components/CatalogueOutline.vue'
+import { shortTitle } from '~/utils/short-title'
 
 const props = defineProps<{
   embedded?: boolean
@@ -73,11 +74,11 @@ const visibleRows = computed(() => {
     return entries.flatMap(row => {
       if (row.type === 'U') {
         const unit = row.unit_id ? unitsById.get(row.unit_id) : undefined
-        const label = `${row.code || unit?.code || ''} ${row.title || unit?.title || ''}`
+        const label = `${row.code || unit?.code || ''} ${row.title || unit?.title || ''} ${shortTitle(row) || ''} ${shortTitle(unit) || ''}`
         return label.toLowerCase().includes(query) ? [row] : []
       }
       const children = filterRows(row.children || [])
-      return children.length ? [{ ...row, children }] : []
+      return children.length || `${row.title || ''} ${shortTitle(row) || ''}`.toLowerCase().includes(query) ? [{ ...row, children }] : []
     })
   }
   return filterRows(rows)
@@ -168,7 +169,7 @@ async function load(requestedVersion?: number) {
       rows: buildOutline(current.current_outline.items),
       units: current.current_outline.units.map(unit => ({
         unit_id: unit.id,
-        unit: { id: unit.id, code: unit.code, title: unit.title },
+        unit: { id: unit.id, code: unit.code, title: unit.title, short_titles: unit.short_titles, metadata: unit.metadata },
         version: unit.version || 0,
         blocks: unit.blocks || [],
       })),

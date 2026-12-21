@@ -12,6 +12,7 @@ export interface Course {
   catalogue_course_id?: string
   type: string
   status: string
+  import_job?: { notification_id?: string; status: string }
   level?: number
   published_version?: number
   versions?: VersionMetadata[]

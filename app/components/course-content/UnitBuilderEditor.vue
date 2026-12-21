@@ -6,6 +6,8 @@ import CourseUnitNavigation from '~/components/course-content/CourseUnitNavigati
 import BlockComponentContent from '~/components/course-content/BlockComponentContent.vue'
 import type { CourseUnitNavigationRow } from '~/components/course-content/CourseUnitNavigation.vue'
 import { displayCourseUnitCode, displayCourseUnitTitle } from '~/utils/course-unit-display'
+import { shortTitle } from '~/utils/short-title'
+import { compareBlockPosition, firstRootBlock } from '~/utils/block-order'
 import { componentIcon, componentLabel } from '~/components/course-content/block-components/registry'
 
 const props = withDefaults(defineProps<{ mode?: 'edit' | 'view' }>(), { mode: 'edit' })
@@ -121,7 +123,7 @@ const orderedBlocks = computed(() => {
     siblings.push(block)
     byParent.set(parentId, siblings)
   }
-  for (const siblings of byParent.values()) siblings.sort((a, b) => (a.position || 0) - (b.position || 0))
+  for (const siblings of byParent.values()) siblings.sort(compareBlockPosition)
   const ordered: CourseResourceItem[] = []
   const visited = new Set<string>()
   const addChildren = (parentId: string) => {
@@ -179,7 +181,7 @@ watch(() => route.params.blockId, (value) => {
 })
 
 function blockTitle(block: CourseResourceItem) {
-  return block.title || String(block.content?.title || block.metadata?.title || 'Untitled block')
+  return shortTitle(block) || block.title || String(block.content?.title || block.metadata?.title || 'Untitled block')
 }
 
 async function load(reloadStructure = false) {
@@ -210,7 +212,7 @@ async function load(reloadStructure = false) {
       unit.value = { id: unitId.value, ...snapshot.unit } as CourseResourceItem
       blocks.value = flattenSnapshotBlocks(snapshot.blocks)
       activeBlockId.value = blocks.value.some(block => block.id === requestedBlockId) ? requestedBlockId
-        : blocks.value.find(block => !blocks.value.some(candidate => candidate.ancestry?.split('/').includes(block.id)))?.id || null
+        : firstRootBlock(blocks.value)?.id || null
     } else {
       const workspace = await unitsApi.workspace(courseId, unitId.value, requestedBlockId, shouldLoadStructure)
       if (request !== loadRequest) return
@@ -281,6 +283,7 @@ function setCourseUnits(rows: unknown[], unitItems: unknown[] = []) {
       type: isUnit ? 'U' : 'G',
       ...(isUnit ? { unit_id: unitId || id } : {}),
       title: isUnit ? info?.title || row.title : row.title,
+      short_titles: [shortTitle(isUnit ? info : row) || shortTitle(row)].filter((value): value is string => Boolean(value)),
       code: isUnit ? info?.code || row.code : row.code,
       ancestry: String(row.ancestry || ''),
       position: Number(row.position || 0),

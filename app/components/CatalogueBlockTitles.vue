@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { CatalogueBlockTitle } from '~/stores/catalogue'
+import { displayShortTitle } from '~/utils/short-title'
 
 defineOptions({ name: 'CatalogueBlockTitles' })
 const props = defineProps<{ blocks: CatalogueBlockTitle[]; blockPath?: (blockId: string) => string | undefined }>()
@@ -13,7 +14,7 @@ const rows = computed(() => {
       const path = `${parentPath}/${index}`
       result.push({
         id: block.id || `${path}-${block.title}`,
-        title: block.title,
+        title: displayShortTitle(block, 'Untitled block'),
         type: block.type,
         icon: block.icon,
         depth: guides.length,

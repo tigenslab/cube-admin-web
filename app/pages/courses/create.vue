@@ -46,8 +46,8 @@ watch(() => session.currentProgramType, load)
 onBeforeUnmount(() => { request++ })
 
 async function submit(model: CourseCreateInput) {
-  await coursesStore.create(model)
-  await router.push(`/packages/${encodeURIComponent(model.package_id)}`)
+  const course = await coursesStore.create(model)
+  await router.push({ path: `/packages/${encodeURIComponent(model.package_id)}`, query: course.import_job ? { curriculum_import: course.import_job.status === 'enqueue_failed' ? 'failed' : 'queued' } : {} })
 }
 </script>
 

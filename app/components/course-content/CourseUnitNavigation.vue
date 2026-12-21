@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { displayCourseUnitCode, displayCourseUnitTitle } from '~/utils/course-unit-display'
+import { displayShortTitle } from '~/utils/short-title'
 
 export interface CourseUnitNavigationRow {
   id: string
   type: string
   title?: string
+  short_titles?: string[]
+  metadata?: Record<string, unknown>
   code?: string
   unit_id?: string
   ancestry?: string
@@ -41,7 +44,7 @@ function unitId(row: CourseUnitNavigationRow) {
   <template v-for="row in rows" :key="row.id">
     <VListGroup v-if="isGroup(row)" :value="row.id">
       <template #activator="{ props: activatorProps }">
-        <VListItem v-bind="activatorProps" :title="row.title || 'Untitled group'" prepend-icon="mdi-folder-outline">
+        <VListItem v-bind="activatorProps" :title="displayShortTitle(row, 'Untitled group')" prepend-icon="mdi-folder-outline">
           <template v-if="editable" #append>
             <VMenu location="end">
               <template #activator="{ props: menuProps }">

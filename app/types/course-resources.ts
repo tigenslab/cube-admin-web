@@ -16,6 +16,7 @@ export interface CourseResourceItem {
   version?: number
   code?: string
   title?: string
+  short_titles?: string[]
   versions?: VersionMetadata[]
   ancestry?: string
   position?: number

@@ -10,6 +10,8 @@ import BlockComponentContent from '~/components/course-content/BlockComponentCon
 import { componentIcon, componentLabel } from '~/components/course-content/block-components/registry'
 import { isMultipleChoice, multipleChoiceField, selectedMultipleChoiceIds } from '~/utils/multiple-choice'
 import { displayCourseUnitCode, displayCourseUnitTitle } from '~/utils/course-unit-display'
+import { shortTitle } from '~/utils/short-title'
+import { compareBlockPosition, firstRootBlock } from '~/utils/block-order'
 import type { Enrolment, EnrolmentActivity, EnrolmentStatus, UnitMarkForm } from '~/stores/enrolments'
 
 const route = useRoute()
@@ -282,7 +284,7 @@ const tree = computed(() => {
     else roots.push(node)
   }
   const sort = (items: UnitViewerTreeNode[]) => {
-    items.sort((a, b) => (a.position || 0) - (b.position || 0))
+    items.sort(compareBlockPosition)
     items.forEach(node => sort(node.children))
   }
   sort(roots)
@@ -290,7 +292,7 @@ const tree = computed(() => {
 })
 
 function blockTitle(block: CourseResourceItem) {
-  return block.title || String(block.content?.title || block.metadata?.title || 'Untitled block')
+  return shortTitle(block) || block.title || String(block.content?.title || block.metadata?.title || 'Untitled block')
 }
 
 function canSaveAnswer(component: UnitBlockComponent) {
@@ -369,6 +371,7 @@ function setCourseUnits(rows: unknown[], unitItems: unknown[] = []) {
       type: isUnit ? 'U' : 'G',
       ...(isUnit ? { unit_id: unitId || id } : {}),
       title: isUnit ? info?.title || row.title : row.title,
+      short_titles: [shortTitle(isUnit ? info : row) || shortTitle(row)].filter((value): value is string => Boolean(value)),
       code: isUnit ? info?.code || row.code : row.code,
       children: [],
     })
@@ -472,7 +475,7 @@ async function load() {
     if (requestedId && blocks.value.some(block => block.id === requestedId)) {
       activeBlockId.value = requestedId
     } else if (!blocks.value.some(block => block.id === activeBlockId.value)) {
-      activeBlockId.value = blocks.value.find(block => !blocks.value.some(candidate => candidate.ancestry?.split('/').includes(block.id)))?.id || null
+      activeBlockId.value = firstRootBlock(blocks.value)?.id || null
     }
     if (activeBlockId.value && route.params.blockId !== activeBlockId.value) {
       await router.replace(blockPath(activeBlockId.value))

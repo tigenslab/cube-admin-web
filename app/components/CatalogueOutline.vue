@@ -3,6 +3,7 @@ import type { CatalogueOutlineRow, CatalogueUnitSnapshot } from '~/stores/catalo
 import type { EnrolmentUnitProgress } from '~/stores/enrolments'
 import CatalogueBlockTitles from '~/components/CatalogueBlockTitles.vue'
 import { displayCourseUnitCode, displayCourseUnitTitle } from '~/utils/course-unit-display'
+import { displayShortTitle, shortTitle } from '~/utils/short-title'
 
 defineOptions({ name: 'CatalogueOutline' })
 const props = withDefaults(defineProps<{ rows: CatalogueOutlineRow[]; units: CatalogueUnitSnapshot[]; progress?: Record<string, EnrolmentUnitProgress>; unitPath?: (unitId: string) => string | undefined; blockPath?: (unitId: string, blockId: string) => string | undefined; showBlockTitles?: boolean }>(), {
@@ -30,7 +31,7 @@ function unitCode(row: CatalogueOutlineRow) {
 
 function unitTitle(row: CatalogueOutlineRow) {
   const unit = unitSnapshots.value.get(row.unit_id || '')?.unit
-  return displayCourseUnitTitle({ title: row.title || unit?.title })
+  return shortTitle(row) || shortTitle(unit) || displayCourseUnitTitle({ title: row.title || unit?.title })
 }
 function progressLabel(unitId: string) {
   const unit = props.progress?.[unitId]
@@ -51,7 +52,7 @@ function progressLabel(unitId: string) {
         <div class="d-flex align-center ga-3">
           <VIcon :icon="isUnit(row) ? 'mdi-book-open-page-variant-outline' : 'mdi-folder-outline'" />
           <span v-if="isUnit(row) && unitCode(row)" class="text-medium-emphasis">{{ unitCode(row) }}</span>
-          <span>{{ isUnit(row) ? unitTitle(row) : row.title }}</span>
+          <span>{{ isUnit(row) ? unitTitle(row) : displayShortTitle(row, 'Untitled group') }}</span>
           <VChip v-if="isUnit(row)" class="ml-2" size="x-small" variant="tonal">
             {{ unitSnapshots.get(row.unit_id || '')?.blocks.length || 0 }} blocks
           </VChip>

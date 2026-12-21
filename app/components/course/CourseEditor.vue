@@ -4,6 +4,7 @@ import type { CourseResourceItem } from '~/types/course-resources'
 import { pickApiFormFields, type ApiFormSchema } from '~/types/api-form'
 import type { CatalogueBlockTitle, CatalogueCourseContent, CatalogueOutlineRow, CatalogueUnitSnapshot } from '~/stores/catalogue'
 import CatalogueOutline from '~/components/CatalogueOutline.vue'
+import { shortTitle } from '~/utils/short-title'
 const props = defineProps<{ embedded?: boolean; courseId?: string; initialCourse?: Course }>()
 const emit = defineEmits<{
   courseUpdated: [course: Course]
@@ -65,10 +66,10 @@ const outlineTree = computed(() => {
   const filterRows = (rows: CatalogueOutlineRow[]): CatalogueOutlineRow[] => rows.flatMap((row) => {
     if (row.type === 'U') {
       const unit = row.unit_id ? unitById.get(row.unit_id) : undefined
-      return !query || `${row.code || unit?.code || ''} ${row.title || unit?.title || ''}`.toLowerCase().includes(query) ? [row] : []
+      return !query || `${row.code || unit?.code || ''} ${row.title || unit?.title || ''} ${shortTitle(row) || ''} ${shortTitle(unit) || ''}`.toLowerCase().includes(query) ? [row] : []
     }
     const children = filterRows(row.children || [])
-    return !query || children.length || row.title?.toLowerCase().includes(query) ? [{ ...row, children }] : []
+    return !query || children.length || `${row.title || ''} ${shortTitle(row) || ''}`.toLowerCase().includes(query) ? [{ ...row, children }] : []
   })
   return filterRows(roots)
 })
@@ -76,7 +77,7 @@ const outlineTree = computed(() => {
 const outlineUnits = computed<CatalogueUnitSnapshot[]>(() => units.value.map(unit => ({
   unit_id: unit.id,
   version: 0,
-  unit: { id: unit.id, code: unit.code, title: unit.title },
+  unit: { id: unit.id, code: unit.code, title: unit.title, short_titles: unit.short_titles, metadata: unit.metadata },
   blocks: (unit as CourseResourceItem & { blocks?: CatalogueBlockTitle[] }).blocks || [],
 })))
 const catalogueUnitIds = computed(() => new Set(units.value.filter(unit => unit.catalogue_source).map(unit => unit.id)))
