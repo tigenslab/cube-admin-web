@@ -33,21 +33,19 @@ function icon(node: UnitViewerTreeNode) {
         <VListItem
           v-bind="activatorProps"
           :active="activeId === node.id"
-          :title="title(node)"
           :subtitle="String(node.children.length)"
           :prepend-icon="icon(node)"
           @click="emit('select', node.id)"
-        />
+        ><template #title><MathText :text="title(node)" /></template></VListItem>
       </template>
       <UnitViewerTree :nodes="node.children" :active-id="activeId" :title="title" @select="emit('select', $event)" />
     </VListGroup>
     <VListItem
       v-else
       :active="activeId === node.id"
-      :title="title(node)"
       :subtitle="String(node.position || '—')"
       :prepend-icon="icon(node)"
       @click="emit('select', node.id)"
-    />
+    ><template #title><MathText :text="title(node)" /></template></VListItem>
   </template>
 </template>

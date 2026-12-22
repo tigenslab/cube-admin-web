@@ -184,6 +184,18 @@ function blockTitle(block: CourseResourceItem) {
   return shortTitle(block) || block.title || String(block.content?.title || block.metadata?.title || 'Untitled block')
 }
 
+function originalBlockTitle(block: CourseResourceItem) {
+  if (!shortTitle(block)) return ''
+  const original = block.content?.title || block.metadata?.title || block.title
+  return typeof original === 'string' && original.trim() && original.trim() !== blockTitle(block).trim() ? original : ''
+}
+
+const originalUnitTitle = computed(() => {
+  if (!shortTitle(unit.value)) return ''
+  const original = unit.value?.title
+  return original?.trim() && original.trim() !== displayCourseUnitTitle(unit.value || {}).trim() ? original : ''
+})
+
 async function load(reloadStructure = false) {
   const request = ++loadRequest
   loading.value = true
@@ -786,7 +798,8 @@ watch(
         <VIcon color="primary" icon="mdi-book-open-page-variant-outline" size="22" />
         <div class="unit-heading-text">
           <div class="text-caption text-medium-emphasis">{{ displayCourseUnitCode(unit || {}) || 'Unit' }}</div>
-          <strong>{{ displayCourseUnitTitle(unit || {}) }}</strong>
+          <strong><MathText :text="displayCourseUnitTitle(unit || {})" /></strong>
+          <small v-if="originalUnitTitle" class="original-title text-medium-emphasis"><MathText :text="originalUnitTitle" /></small>
         </div>
         <VMenu location="end">
           <template #activator="{ props: menuProps }">
@@ -832,12 +845,12 @@ watch(
             v-for="block in orderedBlocks"
             :key="block.id"
             :active="activeBlockId === block.id"
-            :title="blockTitle(block)"
             :subtitle="isBlockGroup(block) ? String(blockChildCount(block)) : String(block.position || '—')"
             :prepend-icon="blockIcon(block)"
             :style="{ paddingLeft: `${16 + (block.ancestry?.split('/').filter(Boolean).length || 0) * 20}px` }"
             @click="selectBlock(block.id)"
           >
+            <template #title><MathText :text="blockTitle(block)" /></template>
             <template #append>
               <VMenu v-if="editable" location="end">
                 <template #activator="{ props: menuProps }">
@@ -881,7 +894,8 @@ watch(
           <div class="workspace-heading">
             <div>
               <div class="text-overline text-medium-emphasis">{{ displayCourseUnitCode(unit || {}) || 'Course unit' }}</div>
-              <h1 class="text-h4 font-weight-bold">{{ blockTitle(activeBlock) }}</h1>
+              <h1 class="text-h4 font-weight-bold"><MathText :text="blockTitle(activeBlock)" /></h1>
+              <small v-if="originalBlockTitle(activeBlock)" class="original-title text-medium-emphasis"><MathText :text="originalBlockTitle(activeBlock)" /></small>
             </div>
             <div class="d-flex align-center ga-3">
               <VChip color="primary" prepend-icon="mdi-shape-outline" variant="tonal">{{ activeBlock.type }}</VChip>
@@ -1070,6 +1084,7 @@ watch(
 .unit-heading { display: flex; min-width: 0; align-items: center; gap: 12px; margin: 12px; padding: 14px; border: 1px solid #e7e9ef; border-radius: 12px; background: rgb(var(--v-theme-surface)); }
 .unit-heading-text { flex: 1; min-width: 0; font-size: 14px; }
 .unit-heading-text strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.original-title { display: block; margin-top: 4px; overflow-wrap: anywhere; }
 .block-navigation { flex: 1; overflow: auto; padding-bottom: 12px; }
 .block-navigation :deep(.v-list-item) { min-height: 44px; margin-block: 2px; border-radius: 9px; }
 .block-navigation :deep(.v-list-item--active) { color: rgb(var(--v-theme-primary)); background: rgba(var(--v-theme-primary), .1); }

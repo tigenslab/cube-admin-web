@@ -295,6 +295,18 @@ function blockTitle(block: CourseResourceItem) {
   return shortTitle(block) || block.title || String(block.content?.title || block.metadata?.title || 'Untitled block')
 }
 
+function originalBlockTitle(block: CourseResourceItem) {
+  if (!shortTitle(block)) return ''
+  const original = block.content?.title || block.metadata?.title || block.title
+  return typeof original === 'string' && original.trim() && original.trim() !== blockTitle(block).trim() ? original : ''
+}
+
+const originalUnitTitle = computed(() => {
+  if (!shortTitle(unit.value)) return ''
+  const original = unit.value?.title
+  return original?.trim() && original.trim() !== displayCourseUnitTitle(unit.value || {}).trim() ? original : ''
+})
+
 function canSaveAnswer(component: UnitBlockComponent) {
   if (component.type === 'A:ESS') {
     const answer = answerDrafts.value[component.id]?.answer
@@ -550,11 +562,12 @@ watch(selectedVersion, () => {
         <div class="unit-heading-text">
           <div class="text-caption text-medium-emphasis">{{ displayCourseUnitCode(unit || {}) || 'Unit' }}</div>
           <div class="d-flex align-center flex-wrap ga-2">
-            <strong>{{ displayCourseUnitTitle(unit || {}) }}</strong>
+            <strong><MathText :text="displayCourseUnitTitle(unit || {})" /></strong>
             <VChip v-if="enrolmentId && enrolledVersion !== null" size="x-small" variant="tonal">
               {{ enrolledVersion === 'current' ? 'Current version' : `Enrolled version ${enrolledVersion}` }}
             </VChip>
           </div>
+          <small v-if="originalUnitTitle" class="original-title text-medium-emphasis"><MathText :text="originalUnitTitle" /></small>
         </div>
         <VMenu location="end">
           <template #activator="{ props }">
@@ -595,7 +608,8 @@ watch(selectedVersion, () => {
           <div class="workspace-heading">
             <div>
               <div class="text-overline text-medium-emphasis">{{ displayCourseUnitCode(unit || {}) || 'Course unit' }}</div>
-              <h1 class="text-h4 font-weight-bold">{{ blockTitle(activeBlock) }}</h1>
+              <h1 class="text-h4 font-weight-bold"><MathText :text="blockTitle(activeBlock)" /></h1>
+              <small v-if="originalBlockTitle(activeBlock)" class="original-title text-medium-emphasis"><MathText :text="originalBlockTitle(activeBlock)" /></small>
             </div>
             <VChip color="primary" prepend-icon="mdi-shape-outline" variant="tonal">{{ activeBlock.type }}</VChip>
           </div>
@@ -736,6 +750,7 @@ watch(selectedVersion, () => {
 .unit-heading { display: flex; min-width: 0; align-items: center; gap: 12px; margin: 12px; padding: 14px; border: 1px solid #e7e9ef; border-radius: 12px; background: rgb(var(--v-theme-surface)); }
 .unit-heading-text { flex: 1; min-width: 0; font-size: 14px; }
 .unit-heading-text strong { display: block; overflow: hidden; font-size: .9rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.original-title { display: block; margin-top: 4px; overflow-wrap: anywhere; }
 .viewer-tree { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 8px; }
 .unit-block-list { padding: 4px; }
 .unit-block-list :deep(.v-list-item) { min-height: 44px; margin-block: 2px; border-radius: 9px; }

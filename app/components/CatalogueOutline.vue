@@ -52,7 +52,7 @@ function progressLabel(unitId: string) {
         <div class="d-flex align-center ga-3">
           <VIcon :icon="isUnit(row) ? 'mdi-book-open-page-variant-outline' : 'mdi-folder-outline'" />
           <span v-if="isUnit(row) && unitCode(row)" class="text-medium-emphasis">{{ unitCode(row) }}</span>
-          <span>{{ isUnit(row) ? unitTitle(row) : displayShortTitle(row, 'Untitled group') }}</span>
+          <MathText :text="isUnit(row) ? unitTitle(row) : displayShortTitle(row, 'Untitled group')" />
           <VChip v-if="isUnit(row)" class="ml-2" size="x-small" variant="tonal">
             {{ unitSnapshots.get(row.unit_id || '')?.blocks.length || 0 }} blocks
           </VChip>

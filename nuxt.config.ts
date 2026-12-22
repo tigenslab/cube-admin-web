@@ -36,6 +36,7 @@ const vjsfOptimizeDeps = {
 
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
+  css: ['katex/dist/katex.min.css'],
   devtools: { enabled: process.env.NODE_ENV !== 'production' },
   modules: ['@pinia/nuxt', 'vuetify-nuxt-module'],
   vite: {

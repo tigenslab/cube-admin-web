@@ -10,8 +10,8 @@ const citations = computed(() => contentText(props.component.content?.citations)
 
 <template>
   <div v-if="text || citations">
-    <p v-if="text" class="text-pre-wrap">{{ text }}</p>
-    <p v-if="citations" class="mt-2 text-caption text-medium-emphasis text-pre-wrap">{{ citations }}</p>
+    <p v-if="text" class="text-pre-wrap"><MathText :text="text" /></p>
+    <p v-if="citations" class="mt-2 text-caption text-medium-emphasis text-pre-wrap"><MathText :text="citations" /></p>
   </div>
   <ContentFields v-else :content="component.content" />
 </template>
